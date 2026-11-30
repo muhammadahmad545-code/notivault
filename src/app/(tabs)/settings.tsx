@@ -1,17 +1,14 @@
-import { Button, Card, Chip, Hero, ListItem, Pressable, Screen, SectionTitle, TAB_BAR_SPACE, Text, Toggle, UpdateCard, themePreference, toMessage, useTheme, useToast, useUpdater } from '@basalt/core';
+import { Button, Card, Chip, Hero, ListItem, Pressable, Screen, SectionTitle, TAB_BAR_SPACE, Text, Toggle, UpdatesSection, themePreference, toMessage, useTheme, useToast, useUpdater } from '@basalt/core';
 import { canUseLock, useLock } from '@basalt/core/src/lock/LockGate';
 import ArchiveRestore from 'lucide-react-native/icons/archive-restore';
 import FileSpreadsheet from 'lucide-react-native/icons/file-spreadsheet';
 import HardDriveDownload from 'lucide-react-native/icons/hard-drive-download';
 import KeyRound from 'lucide-react-native/icons/key-round';
 import Wallet from 'lucide-react-native/icons/wallet';
-import * as Linking from 'expo-linking';
 import { useRouter } from 'expo-router';
-import Code from 'lucide-react-native/icons/code';
 import Palette from 'lucide-react-native/icons/palette';
 import ListFilter from 'lucide-react-native/icons/list-filter';
 import Plus from 'lucide-react-native/icons/plus';
-import RefreshCw from 'lucide-react-native/icons/refresh-cw';
 import ShieldCheck from 'lucide-react-native/icons/shield-check';
 import Sparkles from 'lucide-react-native/icons/sparkles';
 import Trash2 from 'lucide-react-native/icons/trash';
@@ -22,7 +19,7 @@ import { PasswordDialog } from '../../components/PasswordDialog';
 import { TimeField } from '../../components/TimeField';
 import { inspect, restore, saveBackup } from '../../lib/backup';
 import { exportHistory } from '../../lib/exportCsv';
-import { Listener, REPO_URL, UPDATE_SOURCE, codesSetting, digestTimesSetting, lockSetting, onboardedSetting, ongoingSetting, quietHoursSetting, retentionSetting, syncNative } from '../../lib/settings';
+import { Listener, UPDATE_SOURCE, codesSetting, digestTimesSetting, lockSetting, onboardedSetting, ongoingSetting, quietHoursSetting, retentionSetting, syncNative } from '../../lib/settings';
 import { inWindow } from '../../lib/quiet';
 import { clock } from '../../lib/time';
 
@@ -294,21 +291,11 @@ export default function Settings() {
       </Card>
 
       <SectionTitle title="Updates" />
-      <Card style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
-        <View style={{ flex: 1 }}>
-          <Text variant="bodyStrong">Version {updater.currentVersion}</Text>
-          <Text variant="caption" color="textMuted">
-            Updates come from this app’s GitHub releases.
-          </Text>
-        </View>
-        <Button label="Check" icon={RefreshCw} variant="secondary" loading={updater.state.phase === 'checking'} onPress={() => void updater.check()} />
-      </Card>
-      <UpdateCard updater={updater} />
+      <UpdatesSection updater={updater} />
 
       <Card style={{ paddingVertical: spacing.xs }}>
         <ListItem title="Private by design" subtitle="Notifications are stored only on this phone and never uploaded. Android's automatic cloud backup is off; only backup files you save yourself leave the phone. The only network request is the update check." icon={ShieldCheck} iconTone="success" />
         <ListItem title="Show the introduction again" icon={Sparkles} chevron onPress={() => onboardedSetting.set(false)} />
-        <ListItem title="Source code" subtitle="MIT licensed on GitHub" icon={Code} chevron onPress={() => void Linking.openURL(REPO_URL)} />
       </Card>
       <Button label="Delete all history" icon={Trash2} variant="danger" onPress={wipe} />
       <PasswordDialog
