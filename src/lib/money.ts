@@ -15,18 +15,22 @@ export interface MoneyEvent {
   counterparty: string | null;
 }
 
-const CURRENCY = '(rs\\.?|pkr|inr|usd|aed|sar|eur|gbp|\\$|₹|€|£)';
+const CURRENCY = '(rs\\.?|pkr|inr|usd|aed|sar|eur|gbp|\\$|₹|€|£|روپے|روپیہ|rupay|rupees?)';
 const NUMBER = '([0-9]{1,3}(?:,[0-9]{2,3})+(?:\\.[0-9]{1,2})?|[0-9]+(?:\\.[0-9]{1,2})?)';
 const BEFORE = new RegExp(`${CURRENCY}\\s*${NUMBER}`, 'i');
 const AFTER = new RegExp(`${NUMBER}\\s*${CURRENCY}(?![a-z])`, 'i');
 
-const OUT = /\b(debited|debit|spent|paid|payment of|purchase|purchased|withdrawn|withdrawal|sent|transferred to|charged|deducted)\b/i;
+// Roman Urdu and Urdu wording used by Pakistani banks and wallets (no \\b: it does not work for Urdu letters).
+const OUT_UR = /(bheje|bheji|ada ki|ada kiye|katoti|kat gaye|nikale|بھیجے|بھیجی|ادا کی|کٹوتی|کاٹ لیے|نکلوائے|منتقل کی)/i;
+const IN_UR = /(wasool|mosool|mile hain|jama hue|jama ho|وصول|موصول|جمع ہو|جمع کر)/i;
+
+const OUT = /\b(debited|debit|spent|paid|payment of|purchase|purchased|withdrawn|withdrawal|withdraw|sent|transferred to|transfer of|funds? transfer|ibft|charged|deducted)\b/i;
 const IN = /\b(credited|credit of|received|deposited|deposit of|refund(?:ed)?|cash ?back|transferred from)\b/i;
 const PROMO = /\b(up ?to|% ?off|discount|sale|offer|win|cashback offer|voucher|coupon|deal)\b/i;
 const OTP = /\b(otp|one[- ]time|verification code|passcode)\b/i;
 const NOT_DONE = /\b(due|bill of|will be|request(?:ed)?|failed|declined|unsuccessful|reversed)\b/i;
 
-const CURRENCY_NAMES: Record<string, string> = { rs: 'Rs', 'rs.': 'Rs', pkr: 'Rs', inr: '₹', '₹': '₹', usd: '$', $: '$', aed: 'AED', sar: 'SAR', eur: '€', '€': '€', gbp: '£', '£': '£' };
+const CURRENCY_NAMES: Record<string, string> = { rs: 'Rs', 'rs.': 'Rs', pkr: 'Rs', 'روپے': 'Rs', 'روپیہ': 'Rs', rupay: 'Rs', rupee: 'Rs', rupees: 'Rs', inr: '₹', '₹': '₹', usd: '$', $: '$', aed: 'AED', sar: 'SAR', eur: '€', '€': '€', gbp: '£', '£': '£' };
 
 function counterparty(text: string, direction: MoneyDirection): string | null {
   const pattern = direction === 'out' ? /\b(?:to|at)\s+([A-Za-z][\w .&'-]{1,40}?)(?=\s+(?:on|via|ref|from|using|at|with|for|\d)|[.,;\n]|$)/ : /\bfrom\s+([A-Za-z][\w .&'-]{1,40}?)(?=\s+(?:on|via|ref|to|in|into|at|\d)|[.,;\n]|$)/;
@@ -40,8 +44,8 @@ function counterparty(text: string, direction: MoneyDirection): string | null {
 export function parseMoney(title: string, text: string): MoneyEvent | null {
   const body = `${title}\n${text}`;
   if (OTP.test(body) || PROMO.test(body) || NOT_DONE.test(body)) return null;
-  const out = OUT.exec(body);
-  const inn = IN.exec(body);
+  const out = OUT.exec(body) ?? OUT_UR.exec(body);
+  const inn = IN.exec(body) ?? IN_UR.exec(body);
   if (!out && !inn) return null;
   // When both appear ("debited … transferred from"), the earlier word describes this account.
   const direction: MoneyDirection = out && (!inn || out.index <= inn.index) ? 'out' : 'in';

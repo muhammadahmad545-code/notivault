@@ -10,6 +10,14 @@ A private, searchable inbox for every notification on your Android phone, with r
 
 Pick the file ending in **`-arm64-v8a.apk`**: that is the right one for almost every phone from the last several years. `-armeabi-v7a.apk` is for older 32-bit phones and `-x86_64.apk` for emulators and Chromebooks. Installed apps update themselves to the matching file.
 
+## What's new in 1.7
+
+- **Quiet one conversation:** open any notification and tap *Quiet “Family Group”* (or any chat or sender). Other chats from the same app still come through.
+- **Smarter rules:** match by sender or chat name, add *Except when it contains* words (so "sale" can be quiet but "your order" still gets through), and *Only during these hours* (the window can run past midnight).
+- **Remind me at any time:** besides 1 hour, 3 hours, this evening and tomorrow, pick any time today or tomorrow.
+- **Keep history for** 3, 7, 14, 30, 60, 90 days, 6 months, a year or forever.
+- **Money reads more Pakistani alerts:** Roman Urdu (*wasool hue*, *bheje*), Urdu (*وصول*, *روپے*) and *Funds Transfer of PKR …* messages.
+
 ## What's new in 1.6
 
 - **Updates keep going in the background:** after you tap Update you can leave the app or let the phone sleep; the download continues (progress is in the notification shade) and a notification says when it is ready to install. Opening the app picks it up where it is.

@@ -26,7 +26,22 @@ object Pulse {
 
   fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-  data class Rule(val id: String, val name: String, val apps: Set<String>, val keywords: List<String>, val action: String)
+  data class Rule(
+    val id: String,
+    val name: String,
+    val apps: Set<String>,
+    val keywords: List<String>,
+    val action: String,
+    /** Sender or chat name, matched against the title. */
+    val from: List<String> = emptyList(),
+    /** The rule does not apply when the notification contains any of these. */
+    val except: List<String> = emptyList(),
+    /** Minutes of the day the rule applies (start, end); null = all day. */
+    val hours: Pair<Int, Int>? = null,
+  )
+
+  private fun words(o: JSONObject, key: String): List<String> =
+    o.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.optString(it).trim().lowercase() }.filter { it.isNotEmpty() } } ?: emptyList()
 
   fun rules(context: Context): List<Rule> {
     val array = try { JSONArray(prefs(context).getString("rules", "[]")) } catch (e: Exception) { return emptyList() }
@@ -35,19 +50,30 @@ object Pulse {
       val o = array.optJSONObject(i) ?: continue
       if (!o.optBoolean("enabled", true)) continue
       val apps = o.optJSONArray("apps")?.let { a -> (0 until a.length()).map { a.optString(it) }.toSet() } ?: emptySet()
-      val keywords = o.optJSONArray("keywords")?.let { a -> (0 until a.length()).map { a.optString(it).trim().lowercase() }.filter { it.isNotEmpty() } } ?: emptyList()
-      out.add(Rule(o.optString("id"), o.optString("name", "Rule"), apps, keywords, o.optString("action", "mute")))
+      val h = o.optJSONObject("hours")
+      val hours = if (h != null && h.has("start") && h.has("end")) h.optInt("start") to h.optInt("end") else null
+      out.add(Rule(o.optString("id"), o.optString("name", "Rule"), apps, words(o, "keywords"), o.optString("action", "mute"), words(o, "from"), words(o, "except"), hours))
     }
     return out
   }
 
-  /** First enabled rule whose apps and keywords both match. Empty lists match anything. */
-  fun match(rules: List<Rule>, pkg: String, title: String, text: String): Rule? {
+  /** Same as rules.ts matchRule: apps, sender and keywords match, no exception word, inside its hours. */
+  fun match(rules: List<Rule>, pkg: String, title: String, text: String, at: Long = System.currentTimeMillis()): Rule? {
     val haystack = "$title\n$text".lowercase()
+    val sender = title.lowercase()
+    val cal = java.util.Calendar.getInstance().apply { timeInMillis = at }
+    val minute = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
     return rules.firstOrNull { rule ->
-      (rule.apps.isEmpty() || pkg in rule.apps) && (rule.keywords.isEmpty() || rule.keywords.any { haystack.contains(it) })
+      (rule.apps.isEmpty() || pkg in rule.apps) &&
+        (rule.from.isEmpty() || rule.from.any { sender.contains(it) }) &&
+        (rule.keywords.isEmpty() || rule.keywords.any { haystack.contains(it) }) &&
+        rule.except.none { haystack.contains(it) } &&
+        (rule.hours == null || inWindow(rule.hours.first, rule.hours.second, minute))
     }
   }
+
+  private fun inWindow(start: Int, end: Int, minute: Int): Boolean =
+    start != end && (if (start < end) minute in start until end else minute >= start || minute < end)
 
   private val trigger = Regex("(?i)(?:^|[^a-z])(code|otp|one[- ]time|verification|verify|passcode|pin|token)(?![a-z])")
   private val titleTrigger = Regex("(?i)(otp|verification|one[- ]time|passcode|security code)")

@@ -75,6 +75,31 @@ adb shell cmd statusbar click-tile $TILE >/dev/null 2>&1; sleep 3
 adb shell cmd statusbar collapse >/dev/null 2>&1
 if adb logcat -d | grep -q "FATAL EXCEPTION"; then fail "Copy-code tile runs without crashing"; else pass "Copy-code tile runs without crashing"; fi
 
+# 1.7: quiet one conversation from its notification, and remind me at a time I pick.
+adb shell "cmd notification post -t 'Promo Group' promo1 'Weekend deals inside'" >/dev/null
+sleep 5
+adb shell am force-stop dev.basalt.pulse; sleep 1
+adb shell monkey -p dev.basalt.pulse -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 6
+tap_text "Inbox"; sleep 3
+scroll_top
+tap_text "Promo Group"; sleep 4
+expect "Remind me" 10 "the notification opens"
+tap_text "Remind me"; sleep 2
+expect "Or pick a time" 5 "Remind me offers any time, not only fixed choices"
+shot e2e-remind-pick
+scroll_to "Promo Group”" >/dev/null
+tap_text "Quiet “Promo Group”"; sleep 4
+expect "Sender or chat name" 10 "Quiet this conversation opens a rule for that sender"
+expect "Quiet Promo Group" 5 "the rule is named after the conversation"
+shot e2e-quiet-conversation
+tap_text "Save rule"; sleep 3
+adb shell "cmd notification post -t 'Promo Group' promo2 'Flash sale ends tonight'" >/dev/null
+adb shell "cmd notification post -t 'Hamza' chat9 'Are you coming tonight?'" >/dev/null
+sleep 6
+if adb shell dumpsys notification --noredact | grep -q "Flash sale ends tonight"; then fail "the quieted conversation leaves the shade"; else pass "the quieted conversation leaves the shade"; fi
+if adb shell dumpsys notification --noredact | grep -q "Are you coming tonight"; then pass "other chats from the same app still come through"; else fail "other chats from the same app still come through"; fi
+adb shell input keyevent KEYCODE_BACK; sleep 1
+
 # Backup and restore: save a password-protected backup with Android's "Save to" screen, wipe the
 # history, then restore it from the file picker (wrong password first) and check it all came back.
 tap_alert() { tap_text "$1" || tap_text "$(echo "$1" | tr '[:lower:]' '[:upper:]')"; }

@@ -1,6 +1,7 @@
 import { Appear, Badge, Button, Card, Chip, Header, IconButton, Screen, SectionTitle, Text, formatRelativeTime, toMessage, useTheme, useToast } from '@basalt/core';
 import * as Clipboard from 'expo-clipboard';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import BellOff from 'lucide-react-native/icons/bell-off';
 import AlarmClock from 'lucide-react-native/icons/alarm-clock';
 import AppWindow from 'lucide-react-native/icons/app-window';
 import Copy from 'lucide-react-native/icons/copy';
@@ -8,6 +9,7 @@ import KeyRound from 'lucide-react-native/icons/key-round';
 import ListFilter from 'lucide-react-native/icons/list-filter';
 import Star from 'lucide-react-native/icons/star';
 import Trash2 from 'lucide-react-native/icons/trash';
+import { TimeField } from '../../components/TimeField';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, View } from 'react-native';
 import type { CapturedNotification } from '../../../modules/pulse-listener';
@@ -45,6 +47,12 @@ export default function Detail() {
   const [item, setItem] = useState<CapturedNotification | null | undefined>(undefined);
   const [thread, setThread] = useState<CapturedNotification[]>([]);
   const [showLater, setShowLater] = useState(false);
+  // "Pick a time": any time today or tomorrow, starting an hour from now on a 5-minute step.
+  const [pickDay, setPickDay] = useState<0 | 1>(0);
+  const [pickMinute, setPickMinute] = useState(() => {
+    const d = new Date(Date.now() + 3_600_000);
+    return Math.min(23 * 60 + 55, d.getHours() * 60 + Math.ceil(d.getMinutes() / 5) * 5);
+  });
 
   const load = useCallback(() => {
     Listener.byId(Number(id))
@@ -168,6 +176,28 @@ export default function Detail() {
               <Chip key={o.label} label={o.label} onPress={() => void remind(o.at, o.label)} />
             ))}
           </View>
+          <Text variant="label" color="textMuted" style={{ marginTop: spacing.sm }}>
+            Or pick a time
+          </Text>
+          <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+            <Chip label="Today" selected={pickDay === 0} onPress={() => setPickDay(0)} />
+            <Chip label="Tomorrow" selected={pickDay === 1} onPress={() => setPickDay(1)} />
+          </View>
+          <TimeField label="Reminder time" minutes={pickMinute} onChange={setPickMinute} />
+          {(() => {
+            const now = new Date();
+            const at = new Date(now.getFullYear(), now.getMonth(), now.getDate() + pickDay, Math.floor(pickMinute / 60), pickMinute % 60);
+            const past = at.getTime() <= Date.now();
+            const label = `${pickDay === 0 ? 'today' : 'tomorrow'} at ${at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+            return (
+              <Button
+                label={past ? 'That time has passed' : `Remind me ${label}`}
+                icon={AlarmClock}
+                disabled={past}
+                onPress={() => void remind(at.getTime(), label)}
+              />
+            );
+          })()}
         </Card>
       ) : null}
 
@@ -195,6 +225,15 @@ export default function Detail() {
       <View style={{ flexDirection: 'row', gap: spacing.sm }}>
         <Button label={`About ${item.app}`} icon={AppWindow} variant="ghost" onPress={() => router.push({ pathname: '/app/[pkg]', params: { pkg: item.package, name: item.app } })} style={{ flex: 1 }} />
         <Button label="Make a rule" icon={ListFilter} variant="ghost" onPress={() => router.push({ pathname: '/rules/[id]', params: { id: 'new', pkg: item.package, app: item.app } })} style={{ flex: 1 }} />
+      </View>
+      <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+        <Button
+          label={`Quiet “${item.title.length > 24 ? `${item.title.slice(0, 22)}…` : item.title || item.app}”`}
+          icon={BellOff}
+          variant="ghost"
+          onPress={() => router.push({ pathname: '/rules/[id]', params: { id: 'new', pkg: item.package, app: item.app, from: item.title } })}
+          style={{ flex: 1 }}
+        />
       </View>
     </Screen>
   );

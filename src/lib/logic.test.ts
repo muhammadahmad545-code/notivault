@@ -44,6 +44,21 @@ test('rules match on app and keyword, first match wins', () => {
 
 test('keywords are trimmed and de-duplicated; empty rules are rejected', () => {
   assert.deepEqual(parseKeywords(' sale, offer ,,sale '), ['sale', 'offer']);
-  assert.match(validateRule(rule({})) ?? '', /at least one app or keyword/);
+  assert.match(validateRule(rule({})) ?? '', /at least one app, sender or keyword/);
   assert.equal(validateRule(rule({ keywords: ['x'] })), null);
+});
+
+test('rules can match a sender, skip exceptions and only apply during set hours', () => {
+  const r = (over: Partial<PulseRule>): PulseRule => ({ id: 'x', name: 'x', enabled: true, apps: [], keywords: [], action: 'mute', ...over });
+  const family = r({ apps: ['com.whatsapp'], from: ['Family Group'] });
+  assert.equal(matchRule([family], 'com.whatsapp', 'Family Group', 'good morning')?.id, 'x');
+  assert.equal(matchRule([family], 'com.whatsapp', 'Ali', 'good morning'), null);
+  const sales = r({ keywords: ['sale'], except: ['order', 'delivered'] });
+  assert.equal(matchRule([sales], 'com.daraz', 'Mega sale', 'big discounts')?.id, 'x');
+  assert.equal(matchRule([sales], 'com.daraz', 'Mega sale', 'your order is on the way'), null);
+  const night = r({ keywords: ['ping'], hours: { start: 22 * 60, end: 7 * 60 } });
+  assert.equal(matchRule([night], 'a', 'ping', '', new Date(2026, 11, 9, 23, 30))?.id, 'x');
+  assert.equal(matchRule([night], 'a', 'ping', '', new Date(2026, 11, 9, 12, 0)), null);
+  assert.match(validateRule(r({ keywords: ['a'], hours: { start: 60, end: 60 } })) ?? '', /same/);
+  assert.equal(validateRule(r({ from: ['Boss'] })), null);
 });

@@ -11,7 +11,7 @@ export interface BackupSettings {
 }
 
 const ACTIONS: RuleAction[] = ['mute', 'digest', 'alert'];
-const RETENTION = [0, 7, 30, 90, 365];
+const RETENTION = [0, 3, 7, 14, 30, 60, 90, 180, 365];
 const minute = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < 24 * 60;
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim() !== '') : []);
 
@@ -22,8 +22,12 @@ function cleanRule(raw: unknown): PulseRule | null {
   if (!ACTIONS.includes(r.action as RuleAction)) return null;
   const apps = strings(r.apps);
   const keywords = strings(r.keywords);
-  if (apps.length === 0 && keywords.length === 0) return null;
-  return { id: r.id, name: r.name, enabled: r.enabled !== false, apps, keywords, action: r.action as RuleAction };
+  const from = strings(r.from);
+  const except = strings(r.except);
+  if (apps.length === 0 && keywords.length === 0 && from.length === 0) return null;
+  const h = r.hours && typeof r.hours === 'object' ? (r.hours as Record<string, unknown>) : null;
+  const hours = h && minute(h.start) && minute(h.end) && h.start !== h.end ? { start: h.start as number, end: h.end as number } : null;
+  return { id: r.id, name: r.name, enabled: r.enabled !== false, apps, keywords, from, except, hours, action: r.action as RuleAction };
 }
 
 /**

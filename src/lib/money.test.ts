@@ -33,3 +33,18 @@ test('formats money and CSV cells', () => {
   assert.equal(csvCell('say "hi"'), '"say ""hi"""');
   assert.equal(csvCell(null), '');
 });
+
+test('reads Roman Urdu, Urdu and transfer wording from Pakistani banks and wallets', () => {
+  const a = parseMoney('JazzCash', 'Aap ke account mein Rs 1,200 wasool hue Ali se.');
+  assert.equal(a?.amount, 1200);
+  assert.equal(a?.direction, 'in');
+  const b = parseMoney('Easypaisa', 'Aap ne Rs. 500 bheje Sara ko.');
+  assert.equal(b?.direction, 'out');
+  const c = parseMoney('HBL', 'آپ کے اکاؤنٹ میں 2,500 روپے وصول ہوئے۔');
+  assert.equal(c?.amount, 2500);
+  assert.equal(c?.currency, 'Rs');
+  assert.equal(c?.direction, 'in');
+  const d = parseMoney('Meezan Bank', 'Funds Transfer of PKR 5,000.00 to ALI KHAN completed.');
+  assert.equal(d?.amount, 5000);
+  assert.equal(d?.direction, 'out');
+});

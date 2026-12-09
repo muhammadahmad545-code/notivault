@@ -25,7 +25,7 @@ import { clock } from '../../lib/time';
 
 const THEME_LABEL = { system: 'System', light: 'Light', dark: 'Dark' } as const;
 
-const RETENTION = [7, 30, 90, 365, 0];
+const RETENTION = [3, 7, 14, 30, 60, 90, 180, 365, 0];
 
 export default function Settings() {
   const { colors, spacing } = useTheme();
@@ -197,7 +197,7 @@ export default function Settings() {
         </Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
           {RETENTION.map((d) => (
-            <Chip key={d} label={d === 0 ? 'Forever' : d === 365 ? '1 year' : `${d} days`} selected={retention === d} onPress={() => apply(() => setRetention(d))} />
+            <Chip key={d} label={d === 0 ? 'Forever' : d === 365 ? '1 year' : d === 180 ? '6 months' : `${d} days`} selected={retention === d} onPress={() => apply(() => setRetention(d))} />
           ))}
         </View>
         <Text variant="caption" color="textFaint">

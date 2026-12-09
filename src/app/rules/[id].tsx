@@ -1,4 +1,4 @@
-import { Button, Card, Chip, Header, IconButton, Screen, SectionTitle, SegmentedControl, Text, TextField, useTheme, useToast } from '@basalt/core';
+import { Button, Card, Chip, Header, IconButton, Screen, SectionTitle, SegmentedControl, Text, TextField, Toggle, useTheme, useToast } from '@basalt/core';
 import * as Crypto from 'expo-crypto';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import Trash2 from 'lucide-react-native/icons/trash';
@@ -8,26 +8,32 @@ import type { AppSummary, CapturedNotification } from '../../../modules/pulse-li
 import { ACTION_INFO, matchRule, parseKeywords, validateRule } from '../../lib/rules';
 import type { PulseRule, RuleAction } from '../../lib/rules';
 import { Listener, rulesSetting, syncNative } from '../../lib/settings';
+import { TimeField } from '../../components/TimeField';
 
 export default function RuleEditor() {
   const { spacing } = useTheme();
   const router = useRouter();
   const toast = useToast();
-  const params = useLocalSearchParams<{ id: string; pkg?: string; app?: string }>();
+  const params = useLocalSearchParams<{ id: string; pkg?: string; app?: string; from?: string }>();
   const [rules, setRules] = rulesSetting.use();
   const existing = rules.find((r) => r.id === params.id);
   const [draft, setDraft] = useState<PulseRule>(
     () =>
       existing ?? {
         id: Crypto.randomUUID(),
-        name: params.app ? `Quiet ${params.app}` : '',
+        name: params.from ? `Quiet ${params.from}` : params.app ? `Quiet ${params.app}` : '',
         enabled: true,
         apps: params.pkg ? [params.pkg] : [],
         keywords: [],
+        from: params.from ? [params.from] : [],
+        except: [],
+        hours: null,
         action: 'mute',
       },
   );
   const [keywordText, setKeywordText] = useState(draft.keywords.join(', '));
+  const [fromText, setFromText] = useState((draft.from ?? []).join(', '));
+  const [exceptText, setExceptText] = useState((draft.except ?? []).join(', '));
   const [apps, setApps] = useState<AppSummary[]>([]);
   const [recent, setRecent] = useState<CapturedNotification[]>([]);
 
@@ -36,9 +42,12 @@ export default function RuleEditor() {
     Listener.query(null, null, null, null, null, 300).then(setRecent).catch(() => {});
   }, []);
 
-  const candidate = useMemo(() => ({ ...draft, keywords: parseKeywords(keywordText), enabled: true }), [draft, keywordText]);
-  // Preview: how many of the last 300 notifications this rule would have caught.
-  const preview = useMemo(() => recent.filter((n) => matchRule([candidate], n.package, n.title, n.text)).length, [recent, candidate]);
+  const candidate = useMemo(
+    () => ({ ...draft, keywords: parseKeywords(keywordText), from: parseKeywords(fromText), except: parseKeywords(exceptText), enabled: true }),
+    [draft, keywordText, fromText, exceptText],
+  );
+  // Preview: how many of the last 300 notifications this rule would have caught (at the time they arrived).
+  const preview = useMemo(() => recent.filter((n) => matchRule([candidate], n.package, n.title, n.text, new Date(n.postedAt))).length, [recent, candidate]);
 
   const save = () => {
     const error = validateRule(candidate);
@@ -101,6 +110,46 @@ export default function RuleEditor() {
 
       <SectionTitle title="Keywords" />
       <TextField value={keywordText} onChangeText={setKeywordText} placeholder="sale, offer, urgent" autoCapitalize="none" hint="Comma separated. Matches the title or text, ignoring case. Leave empty to match everything from the chosen apps." />
+
+      <SectionTitle title="From" />
+      <TextField
+        value={fromText}
+        onChangeText={setFromText}
+        placeholder="e.g. Family Group, Daraz"
+        hint="Sender or chat name, as shown in the notification title. Comma separated. Leave empty for anyone."
+      />
+
+      <SectionTitle title="Except when it contains" />
+      <TextField value={exceptText} onChangeText={setExceptText} placeholder="order, delivered, OTP" autoCapitalize="none" hint="The rule is skipped for notifications with any of these words, so important ones still come through." />
+
+      <SectionTitle title="When" />
+      <Card style={{ gap: spacing.md }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
+          <View style={{ flex: 1 }}>
+            <Text variant="bodyStrong">Only during these hours</Text>
+            <Text variant="caption" color="textMuted">
+              {draft.hours ? 'Outside these hours the rule does nothing. The window can run past midnight.' : 'Off: the rule applies all day.'}
+            </Text>
+          </View>
+          <Toggle
+            value={!!draft.hours}
+            accessibilityLabel="Only during these hours"
+            onChange={(on) => setDraft((d) => ({ ...d, hours: on ? { start: 22 * 60, end: 7 * 60 } : null }))}
+          />
+        </View>
+        {draft.hours ? (
+          <View style={{ gap: spacing.sm }}>
+            <Text variant="caption" color="textMuted">
+              From
+            </Text>
+            <TimeField label="Rule start time" minutes={draft.hours.start} onChange={(m) => setDraft((d) => ({ ...d, hours: { start: m, end: d.hours?.end ?? m } }))} />
+            <Text variant="caption" color="textMuted">
+              Until
+            </Text>
+            <TimeField label="Rule end time" minutes={draft.hours.end} onChange={(m) => setDraft((d) => ({ ...d, hours: { start: d.hours?.start ?? m, end: m } }))} />
+          </View>
+        ) : null}
+      </Card>
 
       <Card>
         <Text variant="caption" color="textMuted">
