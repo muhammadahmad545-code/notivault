@@ -90,7 +90,8 @@ shot e2e-remind-pick
 scroll_to "Promo Group”" >/dev/null
 tap_text "Quiet “Promo Group”"; sleep 4
 expect "Sender or chat name" 10 "Quiet this conversation opens a rule for that sender"
-expect "Quiet Promo Group" 5 "the rule is named after the conversation"
+scroll_top
+dump; if grep -q "Quiet Promo Group" /tmp/ui.xml; then pass "the rule is named after the conversation"; else fail "the rule is named after the conversation"; fi
 shot e2e-quiet-conversation
 tap_text "Save rule"; sleep 3
 adb shell "cmd notification post -t 'Promo Group' promo2 'Flash sale ends tonight'" >/dev/null
