@@ -12,7 +12,7 @@ Read what was deleted, quiet what is noisy, and find last week's message. Everyt
 </p>
 
 <p align="center">
-<img src="docs/screenshots/inbox.png" width="24%" alt="The inbox: today's notifications, with a one-time code and a deleted message marked">
+<img src="docs/screenshots/inbox.png" width="24%" alt="The inbox: today's notifications grouped by conversation, with a one-time code picked out">
 <img src="docs/screenshots/rules.png" width="24%" alt="Rules that quiet, hold or escalate notifications">
 <img src="docs/screenshots/money.png" width="24%" alt="Money: spending and income read from bank and wallet alerts">
 <img src="docs/screenshots/insights-dark.png" width="24%" alt="Insights: how many notifications were quieted and the busiest hours, in the dark theme">
