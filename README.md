@@ -1,80 +1,76 @@
 <p align="center"><img src="assets/icon.png" width="112" alt="Notivault logo: a vault door with a bell at its centre"></p>
 
-# Notivault
+<h1 align="center">Notivault</h1>
 
-*Renamed from **Pulse** in 1.2.2, so it is not confused with Clocked (formerly AppPulse), the suite's screen-time tracker.*
+<p align="center"><b>A private, searchable inbox for every notification on your Android phone.</b><br>
+Read what was deleted, quiet what is noisy, and find last week's message. Everything stays on the phone: no account, no server, no tracking.</p>
 
-A private, searchable inbox for every notification on your Android phone, with rules that decide what is allowed to interrupt you.
+<p align="center">
+<a href="https://github.com/muhammadahmad545-code/notivault/releases/latest"><img src="https://img.shields.io/github/v/release/muhammadahmad545-code/notivault?label=Download%20APK&style=for-the-badge&color=c2410c" alt="Download the latest APK"></a>
+<a href="https://github.com/muhammadahmad545-code/notivault/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/muhammadahmad545-code/notivault/build.yml?branch=main&style=for-the-badge&label=build%20and%20tests" alt="Build and test status"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-c2410c?style=for-the-badge" alt="MIT licence"></a>
+</p>
 
-**[Download the latest APK](https://github.com/muhammadahmad545-code/notivault/releases/latest)**
+<p align="center">
+<img src="docs/screenshots/inbox.png" width="24%" alt="The inbox: today's notifications, with a one-time code and a deleted message marked">
+<img src="docs/screenshots/rules.png" width="24%" alt="Rules that quiet, hold or escalate notifications">
+<img src="docs/screenshots/money.png" width="24%" alt="Money: spending and income read from bank and wallet alerts">
+<img src="docs/screenshots/insights-dark.png" width="24%" alt="Insights: how many notifications were quieted and the busiest hours, in the dark theme">
+</p>
+<p align="center"><sub>Real screens from an Android emulator. The notifications in them are made up.</sub></p>
 
-Pick the file ending in **`-arm64-v8a.apk`**: that is the right one for almost every phone from the last several years. `-armeabi-v7a.apk` is for older 32-bit phones and `-x86_64.apk` for emulators and Chromebooks. Installed apps update themselves to the matching file.
+## Why it is interesting
 
-## What's new in 1.7
+- **It keeps what apps take back.** When a chat message is edited or deleted, the original stays in your history, marked as removed by the app.
+- **Every chat message, once.** Messages that arrive together are all stored, and a chat that re-posts itself ten times adds nothing twice.
+- **It works with the app closed.** Capture, rules, code detection and digests run in native Kotlin inside Android's own notification system.
+- **Spending without bank access.** Debit and credit alerts from banks and wallets, in English, Roman Urdu and Urdu, become monthly totals. No SMS permission and no bank login.
+- **Tested like a person would use it.** Every code change installs the app on an emulator, posts real notifications, and checks that the right ones were kept, quieted and brought back.
 
-- **Quiet one conversation:** open any notification and tap *Quiet “Family Group”* (or any chat or sender). Other chats from the same app still come through.
-- **Smarter rules:** match by sender or chat name, add *Except when it contains* words (so "sale" can be quiet but "your order" still gets through), and *Only during these hours* (the window can run past midnight).
-- **Remind me at any time:** besides 1 hour, 3 hours, this evening and tomorrow, pick any time today or tomorrow.
-- **Keep history for** 3, 7, 14, 30, 60, 90 days, 6 months, a year or forever.
-- **Money reads more Pakistani alerts:** Roman Urdu (*wasool hue*, *bheje*), Urdu (*وصول*, *روپے*) and *Funds Transfer of PKR …* messages.
+## Install
 
-## What's new in 1.6
+1. Download **`notivault-<version>-arm64-v8a.apk`** from the [latest release](https://github.com/muhammadahmad545-code/notivault/releases/latest). It fits almost every phone from the last several years; `armeabi-v7a` is for older 32-bit phones.
+2. Open it and allow the install.
+3. Give Notivault **notification access** when it asks. On Android 13 or later you may first have to open App info, tap ⋮ and choose **Allow restricted settings**. The app walks you through both steps.
 
-- **Updates keep going in the background:** after you tap Update you can leave the app or let the phone sleep; the download continues (progress is in the notification shade) and a notification says when it is ready to install. Opening the app picks it up where it is.
-- **Clearer Updates section:** Settings → Updates shows *Check for updates* with your version and the app's size, and a Check button. Release notes are tidied and hidden while downloading.
-
-## What's new in 1.5
-
-- **Appearance, your way:** Settings → Appearance. Pick the theme (system, light, dark), an accent from 12 presets or any colour with the colour picker, a background tone (neutral, warm, cool, tinted or pure black), the font (Inter, Manrope, Space Grotesk, Lora or the system font), text size and bold text, density, corner shape, depth (flat, soft shadows or glass), the navigation bar style and animations.
-- **Live preview:** the Appearance screen redraws itself with your choices before you press Apply, and Reset to default is one tap away. Custom colours are adjusted just enough to stay readable in both themes.
-- **Calmer motion when you want it:** reduced motion (or Android's Remove animations) turns sliding, scaling and springs into simple fades.
-
-## What's new in 1.4
-
-- **Backup and restore for a new phone:** Settings → *Back up to a file* saves every notification, your rules and your settings into one file, through Android's own "Save to" screen (Downloads, Drive, a USB stick…). On the new phone, install Notivault and use *Restore from a backup*.
-- **Optional password:** the backup can be sealed with AES-256-GCM under a key derived from your password (PBKDF2-SHA256, 210,000 rounds). A wrong password or a damaged file is detected, never half-imported. Without a password the file is readable JSON.
-- **Safe to repeat:** restoring adds to what is already on the phone. Notifications already there are skipped, rules are merged, and history is never shortened by an import.
-
-## What's new in 1.3
-
-- **A real logo:** a vault door with a bell at its centre.
-- **Money:** spending and income read from your bank and wallet alerts (Meezan, HBL, JazzCash, Easypaisa, cards…). Totals per currency, the merchant or sender, this month / last month / 90 days, and CSV export. It is conservative: an alert needs an amount with a currency and a clear debited/spent/sent or credited/received word; promotions, bills that are only *due*, declined payments and one-time-code messages are ignored. No SMS permission and no bank login: it reads the notifications Notivault already keeps.
-- **Copy-code tile:** a Quick Settings tile that copies the newest one-time code from the last 15 minutes, marked sensitive so it stays out of clipboard previews.
-- **Export history as CSV** (last 30 days) through Android's share sheet. One-time codes are left out of the file.
-
-## What's new in 1.2
-
-- **Calmer, cleaner design:** plain surfaces, a docked tab bar, clear type and no distracting motion.
-- **Quiet hours:** during the hours you choose, notifications are held for your digest; priority rules and verification codes still come through.
-- **Tested end to end on every build:** an Android emulator runs the app like a user before any release.
-
-## What's new in 1.1
-
-- **Redesigned** with tab navigation (Inbox, Digest, Insights, Settings), live counts for today, day-grouped history and a first-run introduction.
-- **Starred notifications** are kept forever, whatever the retention setting. **Remind me later** brings any notification back at a time you pick, and survives reboots.
-- **App pages:** per-app notifications per day, peak hour, recent notifications and one-tap Quiet / Digest / Priority rules. **Rule templates** for urgent messages, sales and social noise.
-- **Chat apps are read message by message**, so a group chat shows who said what and search finds the actual words.
-- **Fixes:** listener work moved off the main thread; quieted notifications stay quiet on re-post; leftover group summaries removed; priority alerts update in place; codes are hidden on the lock screen; code detection picks the right number and ignores amounts; search handles punctuation; no skipped rows when paging.
+New versions are offered inside the app. See the [changelog](CHANGELOG.md) for what changed.
 
 ## What it does
 
-- **Full history.** Every notification is kept, searchable by word prefix across app, title and text (“inv pay” finds “Invoice payment due”).
-- **Nothing lost to deletions or edits.** Apps update a notification as a chat grows or when a message is edited or deleted; Notivault keeps every version and marks notifications the app itself removed.
-- **Rules.** Match by app, by keywords, or both. The first matching rule decides:
-  - **Quiet**: removed from the shade, kept in Notivault.
-  - **Hold for digest**: removed now, summarised at the times you choose (8:00, 13:00 and 20:00 by default).
-  - **Priority alert**: repeated as a high-priority alert, so “urgent” from family gets through even when that app is muted.
-  - The editor shows how many of your last 300 notifications the rule would have caught, before you save it.
-- **One-time code helper.** Verification codes are detected and offered with a Copy button; the copied code is marked sensitive so it does not appear in clipboard previews.
-- **Insights.** Notifications per day, top apps, the hour you are interrupted most, and how much your rules quiet.
-- **App lock** with fingerprint or the phone's screen lock, re-locking after 30 seconds in the background.
-- **Retention** of 7, 30, 90 or 365 days, or forever. **Self-updating** from this repository's releases.
+**Keep and find**
+- **Full history**, searchable by the start of any word: “inv pay” finds “Invoice payment due”.
+- **Star** what matters; starred notifications are never deleted by the history limit.
+- **Keep history for** 3 days up to a year, or forever.
+- **Remind me later**: in an hour, this evening, tomorrow, or any time you pick.
+
+**Rules**: match by app, sender or chat, and words, with exceptions and hours. The first match decides.
+
+| Action | What happens |
+|---|---|
+| **Quiet** | Removed from the shade, kept in Notivault |
+| **Hold for digest** | Removed now, summarised at the times you choose |
+| **Priority alert** | Repeated as a loud alert, even when that app is muted |
+
+- The editor shows how many of your last 300 notifications a rule would have caught, before you save it.
+- **Quiet one conversation** from any of its messages; the rest of that app still comes through.
+- **Quiet hours** hold everything for the digest, except priority alerts and one-time codes.
+
+**Codes, money and insights**
+- **One-time codes** get a Copy button and a Quick Settings tile. Copied codes stay out of clipboard previews.
+- **Money** totals what you spent and received per currency, with the merchant or sender, and exports to CSV.
+- **Insights**: your noisiest apps, your busiest hour, and how much your rules quieted.
+
+**Yours to keep**
+- **Backup file** with every notification, rule and setting, optionally sealed with a password (AES-256-GCM).
+- **App lock** with fingerprint or screen lock.
+- **Your style**: light and dark themes, accent colours, fonts, text size and reduced motion.
+- **Updates itself** from this repository's releases.
 
 ## How it works
 
 ```
 Android ──▶ PulseListenerService (NotificationListenerService, Kotlin)
-              ├─ extract title / big text / message lines
+              ├─ extract title / text / every new chat message
               ├─ match rules ─▶ cancel from shade · repost as alert
               ├─ detect codes ─▶ "Copy" notification
               └─ SQLite + FTS4 full-text index ◀── React Native UI (query, stats)
@@ -82,25 +78,27 @@ DigestReceiver (exact alarm) ─▶ summary notification at digest times
 ```
 
 - The listener runs as part of Android's notification system, so it works whether or not the app is open. Rules, digest times and options are mirrored into native storage for that reason.
-- Re-posts of an identical notification are de-duplicated per notification key, so a chat that updates its notification ten times is stored once per actual change.
-- Code detection only considers messages that talk about codes, and ignores years and digits that are part of longer numbers. The TypeScript version is the tested reference; the Kotlin version mirrors it.
-
-**A limit stated plainly:** Android lets other apps read notifications but not silence them before they alert. “Quiet” removes a notification immediately, but the original app's sound may already have played. For full silence, turn that app's notification sound off in Android settings and let Notivault decide what to surface.
-
-## Privacy
-
-Notifications contain your messages, so they are treated accordingly: stored only in the app's private storage, excluded from Android's automatic cloud backups, never uploaded (a backup file only leaves the phone if you save it somewhere yourself), and optionally behind a biometric lock. The only network request Notivault makes is the update check against GitHub.
-
-## Setup
-
-Notivault needs **notification access**. On Android 13 and later, apps installed outside the Play Store are blocked from it until you open App info, tap ⋮ and choose **Allow restricted settings**. The app walks you through both steps.
+- A chat app re-posts its whole list of unread messages each time one arrives. Notivault compares that list with what it already has, so every message is stored exactly once, even when several arrive together.
+- Code detection only considers messages that talk about codes, and ignores years and digits that are part of longer numbers. Codes and rules exist in both Kotlin (the listener) and TypeScript (the rule preview and exports), and the same cases are tested in both.
 
 ## Built with
 
 - React Native 0.88 + Expo SDK 58, TypeScript, Expo Router
-- Kotlin Expo module: `NotificationListenerService`, `SQLiteOpenHelper` with an FTS4 external-content index, alarms and broadcast receivers
+- Kotlin Expo module: `NotificationListenerService`, SQLite with an FTS4 full-text index, alarms and broadcast receivers
 - [Basalt Core](https://github.com/muhammadahmad545-code/basalt-core) for the shared theme, UI kit, settings and updater
-- Tests for code detection and rule matching
+- **29 unit tests** for rules, codes, money, backups and times, and **5 more in Kotlin** for the listener's own copy of the rules and for chat messages
+- **End-to-end tests** that drive the finished app on an Android emulator before a change counts as passing
+
+## Privacy
+
+Notifications contain your messages, so they are stored only in the app's private storage, left out of Android's cloud backup, and never uploaded. A backup or CSV file leaves the phone only if you save or share it yourself. The only network request Notivault makes is the update check against GitHub.
+
+## Honest limits
+
+- Android lets an app read notifications but not stop their sound. *Quiet* removes one at once, but the original app may already have played its sound. For full silence, turn that app's sound off in Android's settings.
+- On Android 15 and later, the system may hide one-time codes from apps like this one.
+- “Removed by app” also appears when you read a message on another device, because Android reports both the same way.
+- Money reads only clear wording and can miss an unusual alert. Two payments of the same amount reported by two apps within three minutes count as one. Use it as a guide, not as a bank statement.
 
 ## Development
 
@@ -114,6 +112,19 @@ npx expo run:android
 
 Pushing a tag `vX.Y.Z` that matches `package.json` builds a signed APK in GitHub Actions and publishes it as a release.
 
-## License
+Notivault was called **Pulse** before 1.2.2, which is why the package is named `dev.basalt.pulse`.
 
-MIT
+## Part of Basalt
+
+Notivault belongs to **Basalt**, a family of offline Android apps that share one design and one update system:
+[Nearchat](https://github.com/muhammadahmad545-code/nearchat) ·
+[Gymdesk](https://github.com/muhammadahmad545-code/gymdesk) ·
+[Relay](https://github.com/muhammadahmad545-code/relay) ·
+[Autopilot](https://github.com/muhammadahmad545-code/autopilot) ·
+[Scanly](https://github.com/muhammadahmad545-code/scanly) ·
+[Clocked](https://github.com/muhammadahmad545-code/clocked) ·
+[Plania](https://github.com/muhammadahmad545-code/plania)
+
+## Licence
+
+[MIT](LICENSE)
