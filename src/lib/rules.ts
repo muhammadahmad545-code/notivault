@@ -8,9 +8,9 @@ export interface PulseRule {
   enabled: boolean;
   /** Package names. Empty = any app. */
   apps: string[];
-  /** Case-insensitive substrings of the title or text. Empty = anything. */
+  /** Case-insensitive words or phrases in the title or text. Empty = anything. */
   keywords: string[];
-  /** Sender or chat name: case-insensitive substrings of the title. Empty = anyone. */
+  /** Sender or chat name: case-insensitive words in the title. Empty = anyone. */
   from?: string[];
   /** The rule does not apply when the title or text contains any of these. */
   except?: string[];
@@ -24,6 +24,46 @@ export const ACTION_INFO: Record<RuleAction, { label: string; detail: string }> 
   digest: { label: 'Hold for digest', detail: 'Removed from the shade and summarised at your digest times.' },
   alert: { label: 'Priority alert', detail: 'Notivault repeats it as a high-priority alert, even when the app itself is quiet.' },
 };
+
+/** 1 = a letter with upper and lower case, 2 = a digit, 0 = anything else (spaces, punctuation, Urdu, Arabic...). */
+const kind = (c: string | undefined): number => (!c ? 0 : c >= '0' && c <= '9' ? 2 : c.toLowerCase() !== c.toUpperCase() ? 1 : 0);
+const joined = (a: string | undefined, b: string | undefined) => kind(a) !== 0 && kind(a) === kind(b);
+
+/**
+ * Whole words only, so "sale" finds "Sale!" and "sales" but not "Saleem". Both must be lower case.
+ * Same as Matching.hasWord in Kotlin: keep the two in step.
+ */
+export function hasWord(text: string, word: string): boolean {
+  if (!word) return false;
+  const last = word[word.length - 1];
+  for (let i = text.indexOf(word); i >= 0; i = text.indexOf(word, i + 1)) {
+    const end = i + word.length;
+    const endOk = ['', 's', 'es'].some(
+      (plural) => text.startsWith(plural, end) && !joined(plural ? 's' : last, text[end + plural.length]) && (!plural || kind(last) === 1),
+    );
+    if (!joined(text[i - 1], word[0]) && endOk) return true;
+  }
+  return false;
+}
+
+/** "Family Group (3 messages)" -> "Family Group": the count changes with every message, the chat does not. */
+export function conversationName(title: string): string {
+  return title.replace(/\s*\([0-9]+\s+(?:new\s+)?(?:messages?|msgs?)\)\s*(?::.*)?$/i, '').trim() || title;
+}
+
+/** True for a rule that covers one whole app: no sender, keyword, exception or hours to narrow it. */
+export function isWholeAppRule(rule: PulseRule, pkg: string): boolean {
+  return rule.apps.length === 1 && rule.apps[0] === pkg && rule.keywords.length === 0 && !rule.from?.length && !rule.except?.length && !rule.hours;
+}
+
+/** The first matching rule wins, so one step up gives a rule more say. */
+export function moveUp(rules: PulseRule[], id: string): PulseRule[] {
+  const i = rules.findIndex((r) => r.id === id);
+  if (i < 1) return rules;
+  const next = [...rules];
+  [next[i - 1], next[i]] = [next[i], next[i - 1]];
+  return next;
+}
 
 const words = (list: string[] | undefined) => (list ?? []).map((k) => k.trim().toLowerCase()).filter(Boolean);
 
@@ -39,10 +79,10 @@ export function matchRule(rules: PulseRule[], pkg: string, title: string, text: 
     if (!rule.enabled) continue;
     const appOk = rule.apps.length === 0 || rule.apps.includes(pkg);
     const from = words(rule.from);
-    const fromOk = from.length === 0 || from.some((f) => sender.includes(f));
+    const fromOk = from.length === 0 || from.some((f) => hasWord(sender, f));
     const kw = words(rule.keywords);
-    const wordOk = kw.length === 0 || kw.some((w) => haystack.includes(w));
-    const excepted = words(rule.except).some((w) => haystack.includes(w));
+    const wordOk = kw.length === 0 || kw.some((w) => hasWord(haystack, w));
+    const excepted = words(rule.except).some((w) => hasWord(haystack, w));
     const timeOk = !rule.hours || inWindow(rule.hours.start, rule.hours.end, minute);
     if (appOk && fromOk && wordOk && !excepted && timeOk) return rule;
   }

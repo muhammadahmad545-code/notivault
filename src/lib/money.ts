@@ -15,10 +15,12 @@ export interface MoneyEvent {
   counterparty: string | null;
 }
 
-const CURRENCY = '(rs\\.?|pkr|inr|usd|aed|sar|eur|gbp|\\$|₹|€|£|روپے|روپیہ|rupay|rupees?)';
+// (?<![a-z]): the "rs" in "hours 30" or "orders 12" is not money.
+const CURRENCY = '((?<![a-z])(?:rs\\.?|pkr|inr|usd|aed|sar|eur|gbp|rupay|rupees?)|\\$|₹|€|£|روپے|روپیہ)';
 const NUMBER = '([0-9]{1,3}(?:,[0-9]{2,3})+(?:\\.[0-9]{1,2})?|[0-9]+(?:\\.[0-9]{1,2})?)';
 const BEFORE = new RegExp(`${CURRENCY}\\s*${NUMBER}`, 'i');
-const AFTER = new RegExp(`${NUMBER}\\s*${CURRENCY}(?![a-z])`, 'i');
+// Not the tail of a masked account number: "A/C **1234 PKR 1,500 debited" is about 1,500.
+const AFTER = new RegExp(`(?<![0-9.,*#x-])(?<!\\b(?:a/c|acc?t?|account|card|no|ending|ending in)[.:]?\\s*)${NUMBER}\\s*${CURRENCY}(?![a-z])`, 'i');
 
 // Roman Urdu and Urdu wording used by Pakistani banks and wallets (no \\b: it does not work for Urdu letters).
 const OUT_UR = /(bheje|bheji|ada ki|ada kiye|katoti|kat gaye|nikale|بھیجے|بھیجی|ادا کی|کٹوتی|کاٹ لیے|نکلوائے|منتقل کی)/i;
@@ -68,8 +70,46 @@ export function formatMoney(amount: number, currency: string): string {
   return currency.length === 1 ? `${currency}${fixed}` : `${currency} ${fixed}`;
 }
 
-/** Quote a value for CSV (RFC 4180). */
+export interface MoneyKey {
+  key: string;
+  package: string;
+  postedAt: number;
+  amount: number;
+  currency: string;
+  direction: MoneyDirection;
+}
+
+const SAME_ALERT_MS = 10 * 60_000;
+const SAME_PAYMENT_MS = 3 * 60_000;
+
+/**
+ * Drops repeats of one payment: the same alert edited or posted again within 10 minutes, and the same
+ * amount reported by two apps (the bank's own app and its SMS) within 3 minutes. The same amount on
+ * another day is another payment.
+ */
+export function uniqueMoney<T extends MoneyKey>(rows: T[]): T[] {
+  const out: T[] = [];
+  for (const r of rows) {
+    const repeat = out.some((o) => {
+      const gap = Math.abs(o.postedAt - r.postedAt);
+      if (gap > SAME_ALERT_MS || o.amount !== r.amount || o.currency !== r.currency || o.direction !== r.direction) return false;
+      return o.package === r.package ? o.key === r.key : gap <= SAME_PAYMENT_MS;
+    });
+    if (!repeat) out.push(r);
+  }
+  return out;
+}
+
+/** People talk about money in chats ("sent you Rs 500"); only banks, wallets and SMS report it. */
+const CHAT_APPS = /^(com\.whatsapp|org\.telegram|org\.thunderdog|com\.facebook\.(orca|katana)|com\.instagram|org\.thoughtcrime|com\.discord|com\.Slack|com\.snapchat|com\.viber|com\.imo|com\.microsoft\.teams)/;
+export const isChatApp = (pkg: string) => CHAT_APPS.test(pkg);
+
+/**
+ * Quote a value for CSV (RFC 4180). Text starting like a formula gets a leading apostrophe, so a
+ * message someone sent you cannot run as a formula in Excel or Sheets.
+ */
 export function csvCell(value: string | number | null | undefined): string {
-  const s = value == null ? '' : String(value);
+  let s = value == null ? '' : String(value);
+  if (typeof value === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }

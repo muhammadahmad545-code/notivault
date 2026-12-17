@@ -22,6 +22,8 @@ object BackupFile {
   const val FORMAT = "notivault-backup"
   const val VERSION = 1
   private const val ITERATIONS = 210_000
+  /** A damaged or hostile file must not keep the phone busy for minutes. */
+  private const val MAX_ITERATIONS = 2_000_000
 
   class NeedsPassword : Exception("This backup is protected with a password.")
   class WrongPassword : Exception("That password is not right for this backup.")
@@ -61,7 +63,7 @@ object BackupFile {
     val plain = try {
       val cipher = Cipher.getInstance("AES/GCM/NoPadding")
       val salt = unb64(outer.getString("salt"))
-      cipher.init(Cipher.DECRYPT_MODE, key(password, salt, outer.optInt("iterations", ITERATIONS)), GCMParameterSpec(128, unb64(outer.getString("iv"))))
+      cipher.init(Cipher.DECRYPT_MODE, key(password, salt, outer.optInt("iterations", ITERATIONS).coerceIn(1, MAX_ITERATIONS)), GCMParameterSpec(128, unb64(outer.getString("iv"))))
       gunzip(cipher.doFinal(unb64(outer.getString("data"))))
     } catch (e: AEADBadTagException) {
       throw WrongPassword()

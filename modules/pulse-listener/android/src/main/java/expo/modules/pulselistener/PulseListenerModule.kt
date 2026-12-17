@@ -78,7 +78,9 @@ class PulseListenerModule : Module() {
 
     OnCreate {
       Pulse.listener = { row -> runCatching { sendEvent("onNotification", row) } }
+      // Android drops an app's alarms when it is force-stopped, so set them again on every start.
       runCatching { Pulse.scheduleDigest(context) }
+      runCatching { Pulse.rearmReminders(context) }
     }
 
     OnDestroy {
@@ -120,6 +122,13 @@ class PulseListenerModule : Module() {
       Pulse.addReminder(context, id.toLong(), at.toLong(), row["app"] as String, row["title"] as String, row["text"] as String)
     }
 
+    Function("reminderAt") { id: Double -> Pulse.reminderAt(context, id.toLong())?.toDouble() }
+
+    Function("cancelReminder") { id: Double -> Pulse.cancelReminder(context, id.toLong()) }
+
+    /** Copy text that holds a one-time code, hidden from clipboard previews. */
+    Function("copySensitive") { text: String -> CopyCodeReceiver.copySensitive(context, text) }
+
     Function("notificationsEnabled") { NotificationManagerCompat.from(context).areNotificationsEnabled() }
 
     AsyncFunction("versions") { key: String -> db().versions(key) }
@@ -130,11 +139,17 @@ class PulseListenerModule : Module() {
 
     AsyncFunction("stats") { since: Double, pkg: String? -> db().stats(since.toLong(), pkg) }
 
-    AsyncFunction("deleteAll") { db().deleteAll() }
+    AsyncFunction("deleteAll") {
+      Pulse.cancelAllReminders(context)
+      db().deleteAll()
+    }
 
-    AsyncFunction("deleteOne") { id: Double -> db().delete(id.toLong()) }
+    AsyncFunction("deleteOne") { id: Double ->
+      Pulse.cancelReminder(context, id.toLong())
+      db().delete(id.toLong())
+    }
 
-    Function("getLastDigestAt") { Pulse.prefs(context).getLong("lastDigestAt", 0).toDouble() }
+    Function("digestSince") { Pulse.digestSince(context).toDouble() }
 
     Function("setRules") { json: String -> Pulse.prefs(context).edit().putString("rules", json).apply() }
 
@@ -216,6 +231,7 @@ class PulseListenerModule : Module() {
 
     Function("setQuietHours") { enabled: Boolean, start: Int, end: Int ->
       Pulse.prefs(context).edit().putBoolean("quietEnabled", enabled).putInt("quietStart", start).putInt("quietEnd", end).apply()
+      Pulse.scheduleDigest(context)
     }
   }
 

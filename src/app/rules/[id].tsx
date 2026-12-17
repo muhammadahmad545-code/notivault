@@ -2,8 +2,8 @@ import { Button, Card, Chip, Header, IconButton, Screen, SectionTitle, Segmented
 import * as Crypto from 'expo-crypto';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import Trash2 from 'lucide-react-native/icons/trash';
-import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, BackHandler, View } from 'react-native';
 import type { AppSummary, CapturedNotification } from '../../../modules/pulse-listener';
 import { ACTION_INFO, matchRule, parseKeywords, validateRule } from '../../lib/rules';
 import type { PulseRule, RuleAction } from '../../lib/rules';
@@ -34,6 +34,8 @@ export default function RuleEditor() {
   const [keywordText, setKeywordText] = useState(draft.keywords.join(', '));
   const [fromText, setFromText] = useState((draft.from ?? []).join(', '));
   const [exceptText, setExceptText] = useState((draft.except ?? []).join(', '));
+  // Until the field is edited, keep the exact names: a chat called "Mom, Dad" is one name, not two.
+  const initialFrom = useRef({ text: fromText, names: draft.from ?? [] });
   const [apps, setApps] = useState<AppSummary[]>([]);
   const [recent, setRecent] = useState<CapturedNotification[]>([]);
 
@@ -43,17 +45,45 @@ export default function RuleEditor() {
   }, []);
 
   const candidate = useMemo(
-    () => ({ ...draft, keywords: parseKeywords(keywordText), from: parseKeywords(fromText), except: parseKeywords(exceptText), enabled: true }),
+    () => ({ ...draft, keywords: parseKeywords(keywordText), from: fromText === initialFrom.current.text ? initialFrom.current.names : parseKeywords(fromText), except: parseKeywords(exceptText), enabled: true }),
     [draft, keywordText, fromText, exceptText],
   );
   // Preview: how many of the last 300 notifications this rule would have caught (at the time they arrived).
   const preview = useMemo(() => recent.filter((n) => matchRule([candidate], n.package, n.title, n.text, new Date(n.postedAt))).length, [recent, candidate]);
 
+  const initial = useRef(JSON.stringify(candidate));
+  const dirty = JSON.stringify(candidate) !== initial.current;
+
+  /** Going back with unsaved changes asks first. */
+  const leave = () => {
+    if (!dirty) return router.back();
+    Alert.alert('Discard changes?', 'This rule has changes that are not saved yet.', [
+      { text: 'Keep editing', style: 'cancel' },
+      { text: 'Discard', style: 'destructive', onPress: () => router.back() },
+    ]);
+  };
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!dirty) return false;
+      leave();
+      return true;
+    });
+    return () => sub.remove();
+  });
+
+  // Apps with history, plus any this rule already names whose history is gone.
+  const choices = [
+    ...apps,
+    ...draft.apps.filter((p) => !apps.some((a) => a.package === p)).map((p) => ({ package: p, app: p === params.pkg && params.app ? params.app : p })),
+  ];
+
   const save = () => {
     const error = validateRule(candidate);
     if (error) return toast(error, 'danger');
     const final = { ...candidate, enabled: existing?.enabled ?? true };
-    setRules(existing ? rules.map((r) => (r.id === final.id ? final : r)) : [...rules, final]);
+    // The first matching rule wins, so a rule for one conversation goes above the general ones.
+    const added = params.from ? [final, ...rules] : [...rules, final];
+    setRules(existing ? rules.map((r) => (r.id === final.id ? final : r)) : added);
     const syncError = syncNative();
     if (syncError) return toast(syncError, 'danger');
     toast('Rule saved', 'success');
@@ -79,7 +109,7 @@ export default function RuleEditor() {
 
   return (
     <Screen footer={<Button label="Save rule" size="lg" onPress={save} />}>
-      <Header title={existing ? 'Edit rule' : 'New rule'} onBack={() => router.back()} right={existing ? <IconButton icon={Trash2} label="Delete rule" tone="danger" onPress={remove} /> : undefined} />
+      <Header title={existing ? 'Edit rule' : 'New rule'} onBack={leave} right={existing ? <IconButton icon={Trash2} label="Delete rule" tone="danger" onPress={remove} /> : undefined} />
       <TextField label="Name" value={draft.name} onChangeText={(name) => setDraft((d) => ({ ...d, name }))} placeholder="e.g. Shopping offers" maxLength={60} />
 
       <SectionTitle title="What to do" />
@@ -98,10 +128,10 @@ export default function RuleEditor() {
         {draft.apps.length === 0 ? 'Any app. Pick apps to narrow it down.' : `${draft.apps.length} selected`}
       </Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
-        {apps.map((a) => (
+        {choices.map((a) => (
           <Chip key={a.package} label={a.app} selected={draft.apps.includes(a.package)} onPress={() => toggleApp(a.package)} />
         ))}
-        {apps.length === 0 ? (
+        {choices.length === 0 ? (
           <Text variant="caption" color="textFaint">
             Apps appear here once Notivault has seen their notifications.
           </Text>
@@ -109,7 +139,7 @@ export default function RuleEditor() {
       </View>
 
       <SectionTitle title="Keywords" />
-      <TextField value={keywordText} onChangeText={setKeywordText} placeholder="sale, offer, urgent" autoCapitalize="none" hint="Comma separated. Matches the title or text, ignoring case. Leave empty to match everything from the chosen apps." />
+      <TextField value={keywordText} onChangeText={setKeywordText} placeholder="sale, offer, urgent" autoCapitalize="none" hint="Comma separated. Matches whole words in the title or text, ignoring case: “sale” finds “sales” but not “Saleem”. Leave empty to match everything from the chosen apps." />
 
       <SectionTitle title="From" />
       <TextField

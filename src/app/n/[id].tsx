@@ -14,7 +14,9 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, View } from 'react-native';
 import type { CapturedNotification } from '../../../modules/pulse-listener';
 import { AppAvatar } from '../../components/NotificationRow';
+import { conversationName } from '../../lib/rules';
 import { Listener } from '../../lib/settings';
+import { defaultReminder } from '../../lib/time';
 import { requestNotifications } from '../../lib/useSetup';
 
 const REMOVED: Record<string, string> = {
@@ -48,13 +50,13 @@ export default function Detail() {
   const [thread, setThread] = useState<CapturedNotification[]>([]);
   const [showLater, setShowLater] = useState(false);
   // "Pick a time": any time today or tomorrow, starting an hour from now on a 5-minute step.
-  const [pickDay, setPickDay] = useState<0 | 1>(0);
-  const [pickMinute, setPickMinute] = useState(() => {
-    const d = new Date(Date.now() + 3_600_000);
-    return Math.min(23 * 60 + 55, d.getHours() * 60 + Math.ceil(d.getMinutes() / 5) * 5);
-  });
+  const [suggested] = useState(() => defaultReminder(new Date()));
+  const [pickDay, setPickDay] = useState<0 | 1>(suggested.day);
+  const [pickMinute, setPickMinute] = useState(suggested.minute);
+  const [reminder, setReminder] = useState<number | null>(null);
 
   const load = useCallback(() => {
+    setReminder(Listener.reminderAt(Number(id)));
     Listener.byId(Number(id))
       .then(async (row) => {
         setItem(row);
@@ -66,7 +68,9 @@ export default function Detail() {
   useEffect(load, [load]);
 
   const copy = async (text: string, label: string) => {
-    await Clipboard.setStringAsync(text);
+    // Anything with a code in it stays out of clipboard previews.
+    if (item?.code) Listener.copySensitive(text);
+    else await Clipboard.setStringAsync(text);
     toast(`${label} copied`, 'success');
   };
 
@@ -86,6 +90,8 @@ export default function Detail() {
     );
   }
 
+  const chat = conversationName(item.title);
+
   const toggleStar = async () => {
     try {
       await Listener.setStarred(item.id, !item.starred);
@@ -100,6 +106,7 @@ export default function Detail() {
     if (!(await requestNotifications())) return toast('Allow notifications for Notivault to get reminders.', 'danger');
     try {
       await Listener.remindLater(item.id, at);
+      setReminder(at);
       setShowLater(false);
       toast(`I’ll remind you ${label.toLowerCase()}`, 'success');
     } catch (error) {
@@ -108,7 +115,7 @@ export default function Detail() {
   };
 
   const remove = () =>
-    Alert.alert('Delete this notification?', 'It is removed from Notivault only.', [
+    Alert.alert('Delete this notification?', 'It is removed from Notivault only, with any reminder you set for it.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
@@ -166,6 +173,21 @@ export default function Detail() {
         <Button label="Remind me" icon={AlarmClock} variant="secondary" onPress={() => setShowLater(!showLater)} style={{ flex: 1 }} />
       </View>
       {item.code ? <Button label={`Copy code ${item.code}`} icon={KeyRound} size="lg" onPress={() => copy(item.code!, 'Code')} /> : null}
+      {reminder ? (
+        <Card style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
+          <AlarmClock size={20} color={colors.accent} />
+          <Text style={{ flex: 1 }}>Reminder set for {new Date(reminder).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</Text>
+          <Button
+            label="Cancel reminder"
+            variant="ghost"
+            onPress={() => {
+              Listener.cancelReminder(item.id);
+              setReminder(null);
+              toast('Reminder cancelled', 'success');
+            }}
+          />
+        </Card>
+      ) : null}
       {showLater ? (
         <Card style={{ gap: spacing.sm }}>
           <Text variant="label" color="textMuted">
@@ -228,10 +250,10 @@ export default function Detail() {
       </View>
       <View style={{ flexDirection: 'row', gap: spacing.sm }}>
         <Button
-          label={`Quiet “${item.title.length > 24 ? `${item.title.slice(0, 22)}…` : item.title || item.app}”`}
+          label={`Quiet “${chat.length > 24 ? `${chat.slice(0, 22)}…` : chat || item.app}”`}
           icon={BellOff}
           variant="ghost"
-          onPress={() => router.push({ pathname: '/rules/[id]', params: { id: 'new', pkg: item.package, app: item.app, from: item.title } })}
+          onPress={() => router.push({ pathname: '/rules/[id]', params: { id: 'new', pkg: item.package, app: item.app, from: chat } })}
           style={{ flex: 1 }}
         />
       </View>

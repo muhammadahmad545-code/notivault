@@ -1,14 +1,16 @@
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import type { CapturedNotification } from '../../modules/pulse-listener';
-import { csvCell, parseMoney } from './money';
+import { csvCell, isChatApp, parseMoney, uniqueMoney } from './money';
+import { extractCode, hideCode } from './otp';
 import { Listener } from './settings';
+import { localDate, localDateTime } from './time';
 
-/** Read every notification posted since `since`, newest first, in pages. Stops at `cap` rows. */
-export async function readSince(since: number, cap = 5000): Promise<CapturedNotification[]> {
+/** Read every notification posted from `since` until `until`, newest first, in pages. Stops at `cap` rows. */
+export async function readSince(since: number, until: number | null = null, cap = 50000): Promise<CapturedNotification[]> {
   const out: CapturedNotification[] = [];
-  let beforeAt: number | null = null;
-  let beforeId: number | null = null;
+  let beforeAt: number | null = until;
+  let beforeId: number | null = until === null ? null : 0;
   while (out.length < cap) {
     const page = await Listener.query(null, null, null, beforeAt, beforeId, 500);
     if (page.length === 0) break;
@@ -24,22 +26,35 @@ export async function readSince(since: number, cap = 5000): Promise<CapturedNoti
   return out;
 }
 
-const iso = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(0, 19);
+const when = (ms: number) => localDateTime(new Date(ms));
+
+/** Shared CSV files are plain text, so old ones are not left in the app's cache. */
+export function clearExports(): void {
+  try {
+    for (const entry of Paths.cache.list()) if (entry instanceof File && /^notivault-.*\.csv$/.test(entry.name)) entry.delete();
+  } catch {
+    // Nothing to clear.
+  }
+}
 
 async function share(name: string, lines: string[]): Promise<void> {
+  clearExports();
   const file = new File(Paths.cache, name);
-  if (file.exists) file.delete();
-  file.create();
-  file.write(lines.join('\r\n'));
+  file.create({ overwrite: true });
+  // The leading mark tells Excel the file is UTF-8, so Urdu text opens correctly.
+  file.write(`\uFEFF${lines.join('\r\n')}`);
   await Sharing.shareAsync(file.uri, { mimeType: 'text/csv', dialogTitle: name, UTI: 'public.comma-separated-values-text' });
 }
 
-/** History as CSV. One-time codes are left out on purpose. */
+/** History as CSV. One-time codes are hidden, also inside the text and when the code helper was off. */
 export async function exportHistory(days: number): Promise<number> {
-  const rows = await readSince(Date.now() - days * 86_400_000, 20000);
+  const rows = await readSince(Date.now() - days * 86_400_000);
   const lines = ['time,app,title,text,state,rule,removed_by'];
-  for (const r of rows) lines.push([iso(r.postedAt), r.app, r.title, r.text, r.state, r.ruleName, r.removedBy].map(csvCell).join(','));
-  await share(`notivault-history-${new Date().toISOString().slice(0, 10)}.csv`, lines);
+  for (const r of rows) {
+    const code = r.code ?? extractCode(r.title, r.text);
+    lines.push([when(r.postedAt), r.app, hideCode(r.title, code), hideCode(r.text, code), r.state, r.ruleName, r.removedBy].map(csvCell).join(','));
+  }
+  await share(`notivault-history-${localDate(new Date())}.csv`, lines);
   return rows.length;
 }
 
@@ -51,27 +66,21 @@ export interface MoneyRow {
   counterparty: string | null;
 }
 
-/** Bank and wallet transactions found in notifications since `since`. */
-export async function moneySince(since: number): Promise<MoneyRow[]> {
-  const rows = await readSince(since);
-  const seen = new Set<string>();
+/** Bank and wallet transactions found in notifications from `since` until `until`. */
+export async function moneyBetween(since: number, until: number): Promise<MoneyRow[]> {
+  const rows = await readSince(since, until);
   const out: MoneyRow[] = [];
   for (const n of rows) {
-    const m = parseMoney(n.title, n.text);
-    if (!m) continue;
-    // An app that edits the same alert (or posts it twice) must not count it twice.
-    const dedupe = `${n.key}|${m.amount}|${m.direction}`;
-    if (seen.has(dedupe)) continue;
-    seen.add(dedupe);
-    out.push({ notification: n, ...m });
+    const m = isChatApp(n.package) ? null : parseMoney(n.title, n.text);
+    if (m) out.push({ notification: n, ...m });
   }
-  return out;
+  return uniqueMoney(out.map((r) => ({ ...r, key: r.notification.key, package: r.notification.package, postedAt: r.notification.postedAt })));
 }
 
 export async function exportMoney(rows: MoneyRow[], label: string): Promise<void> {
   const lines = ['time,app,direction,amount,currency,counterparty,text'];
   for (const r of rows) {
-    lines.push([iso(r.notification.postedAt), r.notification.app, r.direction === 'out' ? 'spent' : 'received', r.amount, r.currency, r.counterparty, r.notification.text].map(csvCell).join(','));
+    lines.push([when(r.notification.postedAt), r.notification.app, r.direction === 'out' ? 'spent' : 'received', r.amount, r.currency, r.counterparty, r.notification.text].map(csvCell).join(','));
   }
   await share(`notivault-money-${label}.csv`, lines);
 }

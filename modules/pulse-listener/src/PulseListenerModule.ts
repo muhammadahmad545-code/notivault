@@ -51,6 +51,11 @@ declare class PulseListenerModule extends NativeModule<Events> {
   query(search: string | null, pkg: string | null, state: string | null, beforeAt: number | null, beforeId: number | null, limit: number): Promise<CapturedNotification[]>;
   setStarred(id: number, starred: boolean): Promise<void>;
   remindLater(id: number, at: number): Promise<void>;
+  /** When a pending reminder for this notification fires, or null. */
+  reminderAt(id: number): number | null;
+  cancelReminder(id: number): void;
+  /** Copy text holding a one-time code, hidden from clipboard previews. */
+  copySensitive(text: string): void;
   notificationsEnabled(): boolean;
   versions(key: string): Promise<CapturedNotification[]>;
   byId(id: number): Promise<CapturedNotification | null>;
@@ -58,11 +63,13 @@ declare class PulseListenerModule extends NativeModule<Events> {
   stats(since: number, pkg: string | null): Promise<Stats>;
   deleteAll(): Promise<void>;
   deleteOne(id: number): Promise<void>;
-  getLastDigestAt(): number;
+  /** Start of what the Digest screen shows: 24 hours, or more when the newest digest reached further back. */
+  digestSince(): number;
   setRules(json: string): void;
   setDigestTimes(json: string): void;
   setOptions(codes: boolean, includeOngoing: boolean, retentionDays: number): Promise<void>;
-  sendDigestNow(): void;
+  /** How many notifications the digest covers: 0 = nothing new, -1 = Android blocks Notivault's notifications. */
+  sendDigestNow(): number;
   setQuietHours(enabled: boolean, start: number, end: number): void;
   /** Android's "Save to" screen. Null when cancelled. */
   pickBackupDestination(name: string): Promise<string | null>;

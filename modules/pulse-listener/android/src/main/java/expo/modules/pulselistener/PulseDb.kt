@@ -76,9 +76,9 @@ class PulseDb private constructor(context: Context) : SQLiteOpenHelper(context, 
    * showing. A repeat of something already dismissed (a second "ok" from the same chat) is stored.
    */
   @Synchronized
-  fun insert(entry: Entry): Long {
+  fun insert(entry: Entry, checkRepost: Boolean = true): Long {
     val db = writableDatabase
-    db.rawQuery("SELECT title, text, removed_at FROM notifications WHERE nkey = ? ORDER BY posted_at DESC, id DESC LIMIT 1", arrayOf(entry.key)).use { c ->
+    if (checkRepost) db.rawQuery("SELECT title, text, removed_at FROM notifications WHERE nkey = ? ORDER BY posted_at DESC, id DESC LIMIT 1", arrayOf(entry.key)).use { c ->
       if (c.moveToFirst() && c.isNull(2) && c.getString(0) == entry.title && c.getString(1) == entry.text) return -1
     }
     val values = ContentValues().apply {
@@ -96,12 +96,42 @@ class PulseDb private constructor(context: Context) : SQLiteOpenHelper(context, 
     return db.insert("notifications", null, values)
   }
 
+  data class Recent(val texts: List<String>, val lastAt: Long)
+
+  /** The newest texts kept for one notification key, oldest first, and when the last one was posted. */
+  fun recent(key: String): Recent = readableDatabase.rawQuery(
+    "SELECT text, posted_at FROM notifications WHERE nkey = ? ORDER BY posted_at DESC, id DESC LIMIT 50", arrayOf(key)
+  ).use { c ->
+    val texts = mutableListOf<String>()
+    var lastAt = 0L
+    while (c.moveToNext()) {
+      if (texts.isEmpty()) lastAt = c.getLong(1)
+      texts.add(c.getString(0))
+    }
+    Recent(texts.reversed(), lastAt)
+  }
+
+  /** A notification that was showing has now been quieted (a new rule, then a re-post): record that. */
   @Synchronized
-  fun markRemoved(key: String, at: Long, by: String) {
+  fun markQuieted(key: String, state: String, ruleName: String) {
     writableDatabase.execSQL(
-      "UPDATE notifications SET removed_at = ?, removed_by = ? WHERE id = (SELECT id FROM notifications WHERE nkey = ? ORDER BY posted_at DESC LIMIT 1) AND removed_at IS NULL",
-      arrayOf<Any>(at, by, key)
+      "UPDATE notifications SET state = ?, rule_name = ? WHERE id = (SELECT id FROM notifications WHERE nkey = ? ORDER BY posted_at DESC, id DESC LIMIT 1) AND state = 'shown'",
+      arrayOf<Any>(state, ruleName, key)
     )
+  }
+
+  /**
+   * Records how the newest row of a key left the shade, and returns the reason stored. Android reports
+   * "a listener removed it" for a paired watch or car too, so only a quieted row is counted as ours.
+   */
+  @Synchronized
+  fun markRemoved(key: String, at: Long, by: String): String {
+    val db = writableDatabase
+    val row = db.rawQuery("SELECT id, state FROM notifications WHERE nkey = ? ORDER BY posted_at DESC, id DESC LIMIT 1", arrayOf(key))
+      .use { c -> if (c.moveToFirst()) c.getLong(0) to c.getString(1) else null } ?: return by
+    val reason = if (by == "pulse" && row.second == "shown") "dismissed" else by
+    db.execSQL("UPDATE notifications SET removed_at = ?, removed_by = ? WHERE id = ? AND removed_at IS NULL", arrayOf<Any>(at, reason, row.first))
+    return reason
   }
 
   /** Deletes in batches inside transactions so a big retention change never blocks for long. */
@@ -133,6 +163,8 @@ class PulseDb private constructor(context: Context) : SQLiteOpenHelper(context, 
   fun deleteAll() {
     writableDatabase.delete("notifications", null, null)
     writableDatabase.execSQL("INSERT INTO notifications_fts(notifications_fts) VALUES('rebuild')")
+    // Rewrite the file so the deleted text does not linger in unused pages.
+    runCatching { writableDatabase.execSQL("VACUUM") }
   }
 
   @Synchronized

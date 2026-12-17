@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
     tags: ['v*']
+    # Text, pictures and the screenshot script do not change the app. (Tag builds ignore this filter.)
+    paths-ignore: ['**.md', 'docs/**', 'LICENSE', 'scripts/screenshots.sh', '.github/workflows/screenshots.yml']
   pull_request:
 
 permissions:
@@ -87,6 +89,12 @@ jobs:
           NODE_ENV: production
         run: ./gradlew :app:assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a,x86_64
 
+      - name: Test the Kotlin rules and code detection
+        working-directory: android
+        env:
+          NODE_ENV: production
+        run: ./gradlew :pulse-listener:testDebugUnitTest --no-daemon -PreactNativeArchitectures=x86_64
+
       - name: Collect APKs
         run: |
           mkdir -p dist
@@ -119,6 +127,8 @@ jobs:
     needs: apk
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-latest
+    # Stop a stuck emulator instead of waiting 6 hours.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

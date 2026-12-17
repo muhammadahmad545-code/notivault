@@ -26,6 +26,7 @@ import { clock } from '../../lib/time';
 const THEME_LABEL = { system: 'System', light: 'Light', dark: 'Dark' } as const;
 
 const RETENTION = [3, 7, 14, 30, 60, 90, 180, 365, 0];
+const retentionLabel = (d: number) => (d === 0 ? 'Forever' : d === 365 ? '1 year' : d === 180 ? '6 months' : `${d} days`);
 
 export default function Settings() {
   const { colors, spacing } = useTheme();
@@ -141,6 +142,16 @@ export default function Settings() {
     if (error) toast(error, 'danger');
   };
 
+  /** Keeping history for less time deletes the older part at once, so ask before doing that. */
+  const changeRetention = (days: number) => {
+    const shorter = days !== 0 && (retention === 0 || days < retention);
+    if (!shorter) return apply(() => setRetention(days));
+    Alert.alert(`Keep only ${retentionLabel(days)}?`, 'Older notifications are deleted from this phone now and cannot be brought back. Starred ones are kept.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete older', style: 'destructive', onPress: () => apply(() => setRetention(days)) },
+    ]);
+  };
+
   const row = (title: string, detail: string, value: boolean, onChange: (v: boolean) => void) => (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.sm }}>
       <View style={{ flex: 1, gap: 2 }}>
@@ -179,7 +190,7 @@ export default function Settings() {
         <View style={{ flex: 1 }}>
           <Text variant="bodyStrong">Rules</Text>
           <Text variant="caption" color="textMuted">
-            Quiet, digest or escalate notifications by app and keyword
+            Quiet, digest or escalate notifications by app, sender and keyword
           </Text>
         </View>
       </Card>
@@ -197,7 +208,7 @@ export default function Settings() {
         </Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
           {RETENTION.map((d) => (
-            <Chip key={d} label={d === 0 ? 'Forever' : d === 365 ? '1 year' : d === 180 ? '6 months' : `${d} days`} selected={retention === d} onPress={() => apply(() => setRetention(d))} />
+            <Chip key={d} label={retentionLabel(d)} selected={retention === d} onPress={() => changeRetention(d)} />
           ))}
         </View>
         <Text variant="caption" color="textFaint">
@@ -237,15 +248,20 @@ export default function Settings() {
       <SectionTitle title="Digest times" />
       <Card style={{ gap: spacing.md }}>
         {times.map((t, i) => (
-          <View key={`${i}-${t}`} style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
+          <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
             <View style={{ flex: 1 }}>
-              <TimeField label={`Digest ${i + 1}`} minutes={t} onChange={(m) => apply(() => setTimes([...new Set(times.map((x, j) => (j === i ? m : x)))].sort((a, b) => a - b)))} />
+              <TimeField label={`Digest ${i + 1}`} minutes={t} onChange={(m) => apply(() => setTimes(times.map((x, j) => (j === i ? m : x))))} />
             </View>
             <Pressable accessibilityRole="button" accessibilityLabel={`Remove digest at ${clock(t)}`} hitSlop={12} onPress={() => apply(() => setTimes(times.filter((_, j) => j !== i)))}>
               <X size={18} color={colors.textFaint} />
             </Pressable>
           </View>
         ))}
+        {times.length === 0 && quiet.enabled ? (
+          <Text variant="caption" color="textMuted">
+            No digest times. What quiet hours hold back is summarised when they end, at {clock(quiet.end)}.
+          </Text>
+        ) : null}
         {times.length < 6 ? (
           <Button
             label="Add a time"
@@ -253,7 +269,7 @@ export default function Settings() {
             variant="secondary"
             onPress={() => {
               const free = [12 * 60, 18 * 60, 21 * 60, 10 * 60, 16 * 60, 7 * 60].find((m) => !times.includes(m)) ?? 12 * 60 + times.length * 5;
-              apply(() => setTimes([...times, free].sort((a, b) => a - b)));
+              apply(() => setTimes([...times, free]));
             }}
           />
         ) : null}
@@ -277,7 +293,7 @@ export default function Settings() {
           chevron
           onPress={busy ? undefined : () => void startRestore()}
         />
-        <ListItem title="Export last 30 days (CSV)" subtitle="Opens Android's share sheet. One-time codes are left out." icon={FileSpreadsheet} chevron onPress={() => void exportCsv(30)} />
+        <ListItem title="Export last 30 days (CSV)" subtitle="Opens Android's share sheet. One-time codes are hidden." icon={FileSpreadsheet} chevron onPress={() => void exportCsv(30)} />
         <ListItem
           title="Copy-code tile"
           subtitle="Pull down the shade twice, tap the pencil and add “Copy code”. One tap copies the newest code from the last 15 minutes."

@@ -3,6 +3,7 @@ import Minus from 'lucide-react-native/icons/minus';
 import Plus from 'lucide-react-native/icons/plus';
 import React from 'react';
 import { View } from 'react-native';
+import { stepValue } from '../lib/time';
 
 export interface StepperProps {
   value: number;
@@ -17,16 +18,7 @@ export interface StepperProps {
 
 export function Stepper({ value, onChange, min, max, step = 1, format = String, label, wrap = false }: StepperProps) {
   const { colors, radius, spacing } = useTheme();
-  const move = (delta: number) => {
-    let next = value + delta;
-    if (wrap) {
-      const span = max - min + 1;
-      next = ((((next - min) % span) + span) % span) + min;
-    } else {
-      next = Math.min(max, Math.max(min, next));
-    }
-    onChange(next);
-  };
+  const move = (delta: number) => onChange(stepValue(value, delta, min, max, wrap));
   const button = (Icon: typeof Plus, delta: number, name: string) => (
     <Pressable
       accessibilityRole="button"
@@ -40,9 +32,9 @@ export function Stepper({ value, onChange, min, max, step = 1, format = String, 
     </Pressable>
   );
   return (
-    <View accessible accessibilityLabel={`${label}: ${format(value)}`} style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
       {button(Minus, -step, 'Decrease')}
-      <Text variant="heading" align="center" style={{ minWidth: 64, fontVariant: ['tabular-nums'] }}>
+      <Text variant="heading" align="center" accessibilityLabel={`${label}: ${format(value)}`} style={{ minWidth: 64, fontVariant: ['tabular-nums'] }}>
         {format(value)}
       </Text>
       {button(Plus, step, 'Increase')}

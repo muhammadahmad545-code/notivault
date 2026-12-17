@@ -21,6 +21,7 @@ object Pulse {
   const val CHANNEL_DIGEST = "pulse_digest"
   private const val DIGEST_REQUEST = 7301
   private const val DIGEST_NOTIFICATION = 7302
+  private const val DIGEST_REACH_MS = 48L * 60 * 60 * 1000
 
   @Volatile var listener: ((Map<String, Any?>) -> Unit)? = null
 
@@ -65,9 +66,9 @@ object Pulse {
     val minute = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
     return rules.firstOrNull { rule ->
       (rule.apps.isEmpty() || pkg in rule.apps) &&
-        (rule.from.isEmpty() || rule.from.any { sender.contains(it) }) &&
-        (rule.keywords.isEmpty() || rule.keywords.any { haystack.contains(it) }) &&
-        rule.except.none { haystack.contains(it) } &&
+        (rule.from.isEmpty() || rule.from.any { Matching.hasWord(sender, it) }) &&
+        (rule.keywords.isEmpty() || rule.keywords.any { Matching.hasWord(haystack, it) }) &&
+        rule.except.none { Matching.hasWord(haystack, it) } &&
         (rule.hours == null || inWindow(rule.hours.first, rule.hours.second, minute))
     }
   }
@@ -108,21 +109,16 @@ object Pulse {
   fun ensureChannels(context: Context) {
     if (Build.VERSION.SDK_INT < 26) return
     val nm = context.getSystemService(NotificationManager::class.java)
-    if (nm.getNotificationChannel(CHANNEL_ALERTS) == null) {
-      nm.createNotificationChannel(NotificationChannel(CHANNEL_ALERTS, "Priority alerts", NotificationManager.IMPORTANCE_HIGH).apply {
-        description = "Notifications your Pulse rules mark as important"
-      })
-    }
-    if (nm.getNotificationChannel(CHANNEL_CODES) == null) {
-      nm.createNotificationChannel(NotificationChannel(CHANNEL_CODES, "One-time codes", NotificationManager.IMPORTANCE_HIGH).apply {
-        description = "Copy verification codes with one tap"
-      })
-    }
-    if (nm.getNotificationChannel(CHANNEL_DIGEST) == null) {
-      nm.createNotificationChannel(NotificationChannel(CHANNEL_DIGEST, "Digests", NotificationManager.IMPORTANCE_DEFAULT).apply {
-        description = "Summaries of notifications held back by your rules"
-      })
-    }
+    // Creating a channel that exists only refreshes its name and description; the user's choices stay.
+    nm.createNotificationChannel(NotificationChannel(CHANNEL_ALERTS, "Priority alerts", NotificationManager.IMPORTANCE_HIGH).apply {
+      description = "Reminders, and notifications your Notivault rules mark as important"
+    })
+    nm.createNotificationChannel(NotificationChannel(CHANNEL_CODES, "One-time codes", NotificationManager.IMPORTANCE_HIGH).apply {
+      description = "Copy verification codes with one tap"
+    })
+    nm.createNotificationChannel(NotificationChannel(CHANNEL_DIGEST, "Digests", NotificationManager.IMPORTANCE_DEFAULT).apply {
+      description = "Summaries of notifications held back by your rules"
+    })
   }
 
   private fun openApp(context: Context, route: String, request: Int): PendingIntent? {
@@ -149,6 +145,7 @@ object Pulse {
       .setPriority(NotificationCompat.PRIORITY_HIGH)
       .setTimeoutAfter(10 * 60 * 1000L)
       .setAutoCancel(true)
+      .setContentIntent(copy)
       .addAction(0, "Copy", copy)
       .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
       .setPublicVersion(
@@ -173,7 +170,7 @@ object Pulse {
     NotificationManagerCompat.from(context).cancel(alertId(key))
   }
 
-  fun postAlert(context: Context, key: String, app: String, title: String, text: String, ruleName: String) {
+  fun postAlert(context: Context, id: Long, key: String, app: String, title: String, text: String, ruleName: String) {
     if (!canNotify(context)) return
     ensureChannels(context)
     val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
@@ -183,9 +180,8 @@ object Pulse {
       .setSubText("$app · $ruleName")
       .setStyle(NotificationCompat.BigTextStyle().bigText(text))
       .setPriority(NotificationCompat.PRIORITY_HIGH)
-      .setOnlyAlertOnce(true)
       .setAutoCancel(true)
-      .apply { openApp(context, "", 7303)?.let { setContentIntent(it) } }
+      .apply { openApp(context, "n/$id", alertId(key))?.let { setContentIntent(it) } }
       .build()
     try {
       NotificationManagerCompat.from(context).notify(alertId(key), notification)
@@ -210,7 +206,10 @@ object Pulse {
 
   fun digestTimes(context: Context): List<Int> {
     val array = try { JSONArray(prefs(context).getString("digestTimes", "[480,780,1200]")) } catch (e: Exception) { JSONArray() }
-    return (0 until array.length()).map { array.optInt(it) }.filter { it in 0 until 24 * 60 }.sorted()
+    val times = (0 until array.length()).map { array.optInt(it) }.filter { it in 0 until 24 * 60 }.distinct().sorted()
+    // With no digest times, what quiet hours held back is still summarised once, when they end.
+    val prefs = prefs(context)
+    return if (times.isEmpty() && prefs.getBoolean("quietEnabled", false)) listOf(prefs.getInt("quietEnd", 7 * 60)) else times
   }
 
   fun scheduleDigest(context: Context) {
@@ -256,19 +255,22 @@ object Pulse {
     }
   }
 
-  fun deliverDigest(context: Context) {
+  /** Shows the digest. Returns how many notifications it covers (0 = nothing new), or -1 when Android blocks it. */
+  fun deliverDigest(context: Context): Int {
     val prefs = prefs(context)
-    val since = prefs.getLong("lastDigestAt", 0)
+    val now = System.currentTimeMillis()
+    // Never reach back more than two days, so history restored from a backup is not announced as new.
+    val since = maxOf(prefs.getLong("lastDigestAt", 0), now - DIGEST_REACH_MS)
     val db = PulseDb.get(context)
     val count = db.countState("digest", since)
     val apps = db.appsInState("digest", since)
     if (count == 0) {
-      prefs.edit().putLong("lastDigestAt", System.currentTimeMillis()).apply()
-      return
+      prefs.edit().putLong("lastDigestAt", now).apply()
+      return 0
     }
     // Only mark the digest delivered once it can actually be shown; otherwise keep counting.
-    if (!canNotify(context)) return
-    prefs.edit().putLong("lastDigestAt", System.currentTimeMillis()).apply()
+    if (!canNotify(context)) return -1
+    prefs.edit().putLong("lastDigestAt", now).putLong("digestSince", since).apply()
     ensureChannels(context)
     val notification = NotificationCompat.Builder(context, CHANNEL_DIGEST)
       .setSmallIcon(context.applicationInfo.icon)
@@ -280,8 +282,17 @@ object Pulse {
     try {
       NotificationManagerCompat.from(context).notify(DIGEST_NOTIFICATION, notification)
     } catch (e: SecurityException) {
-      // Ignore.
+      return -1
     }
+    return count
+  }
+
+  /** Where the Digest screen starts: the last 24 hours, or further back when the newest digest covered more. */
+  fun digestSince(context: Context): Long {
+    val now = System.currentTimeMillis()
+    val day = now - 24L * 60 * 60 * 1000
+    val covered = prefs(context).getLong("digestSince", day)
+    return maxOf(minOf(day, covered), now - DIGEST_REACH_MS)
   }
 
   // ---- remind me later ---------------------------------------------------------------------------
@@ -311,6 +322,28 @@ object Pulse {
     val next = JSONArray()
     for (i in 0 until list.length()) list.optJSONObject(i)?.let { if (it.optLong("id") != id) next.put(it) }
     saveReminders(context, next)
+  }
+
+  /** When this notification will be brought back, or null when no reminder is set. */
+  fun reminderAt(context: Context, id: Long): Long? {
+    val list = pendingReminders(context)
+    return (0 until list.length()).mapNotNull { list.optJSONObject(it) }.firstOrNull { it.optLong("id") == id }?.optLong("at")
+  }
+
+  /** Forgets a reminder: its saved text, its alarm and, if it already fired, its notification. */
+  fun cancelReminder(context: Context, id: Long) {
+    removeReminder(context, id)
+    val intent = Intent(context, ReminderReceiver::class.java)
+    PendingIntent.getBroadcast(context, ("remind:$id").hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_NO_CREATE)?.let {
+      context.getSystemService(AlarmManager::class.java).cancel(it)
+      it.cancel()
+    }
+    NotificationManagerCompat.from(context).cancel(("remind:$id").hashCode())
+  }
+
+  fun cancelAllReminders(context: Context) {
+    val list = pendingReminders(context)
+    (0 until list.length()).mapNotNull { list.optJSONObject(it)?.optLong("id") }.forEach { cancelReminder(context, it) }
   }
 
   fun rearmReminders(context: Context) {

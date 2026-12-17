@@ -10,6 +10,7 @@ import Search from 'lucide-react-native/icons/search';
 import React, { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { clearExports } from '../lib/exportCsv';
 import { ACCENT, lockSetting, onboardedSetting, syncNative } from '../lib/settings';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -38,6 +39,7 @@ export default function RootLayout() {
 
   useEffect(() => {
     syncNative();
+    clearExports();
   }, []);
 
   useEffect(() => {

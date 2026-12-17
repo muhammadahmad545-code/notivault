@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { csvCell, formatMoney, parseMoney } from './money';
+import { csvCell, formatMoney, isChatApp, parseMoney, uniqueMoney } from './money';
 
 test('reads common debit alerts', () => {
   const a = parseMoney('Meezan Bank', 'PKR 1,500.00 debited from your A/C **1234 on 23-Nov at DARAZ ONLINE. Avl Bal PKR 20,000');
@@ -47,4 +47,29 @@ test('reads Roman Urdu, Urdu and transfer wording from Pakistani banks and walle
   const d = parseMoney('Meezan Bank', 'Funds Transfer of PKR 5,000.00 to ALI KHAN completed.');
   assert.equal(d?.amount, 5000);
   assert.equal(d?.direction, 'out');
+});
+
+test('letters and account numbers next to an amount are not mistaken for money', () => {
+  assert.equal(parseMoney('Calls', 'You spent 2 hours 30 minutes on calls'), null);
+  assert.equal(parseMoney('Shop', 'orders 12 sent'), null);
+  assert.equal(parseMoney('HBL', 'A/C **1234 PKR 1,500 debited at Imtiaz')?.amount, 1500);
+  assert.equal(parseMoney('HBL', 'Account 5678 PKR 900 debited')?.amount, 900);
+  assert.equal(parseMoney('HBL', '2,500 PKR debited. Balance PKR 9,000')?.amount, 2500);
+});
+
+test('one payment reported twice counts once, the same amount later counts again', () => {
+  const at = (minute: number, over = {}) => ({ key: 'k', package: 'bank', postedAt: minute * 60_000, amount: 500, currency: 'Rs', direction: 'out' as const, ...over });
+  assert.equal(uniqueMoney([at(0), at(5)]).length, 1);
+  assert.equal(uniqueMoney([at(0), at(60 * 24)]).length, 2);
+  assert.equal(uniqueMoney([at(0), at(1, { package: 'sms', key: 's' })]).length, 1);
+  assert.equal(uniqueMoney([at(0), at(8, { package: 'sms', key: 's' })]).length, 2);
+  assert.equal(uniqueMoney([at(0), at(1, { direction: 'in' })]).length, 2);
+  assert.equal(uniqueMoney([at(0), at(1, { key: 'other' })]).length, 2);
+});
+
+test('chats are skipped and formulas in exported text are made harmless', () => {
+  assert.equal(isChatApp('com.whatsapp.w4b'), true);
+  assert.equal(isChatApp('com.google.android.apps.messaging'), false);
+  assert.equal(csvCell('=HYPERLINK("http://x")'), `"'=HYPERLINK(""http://x"")"`);
+  assert.equal(csvCell(-5), '-5');
 });

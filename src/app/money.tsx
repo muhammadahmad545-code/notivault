@@ -7,8 +7,9 @@ import FileSpreadsheet from 'lucide-react-native/icons/file-spreadsheet';
 import Wallet from 'lucide-react-native/icons/wallet';
 import React, { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
-import { exportMoney, moneySince, type MoneyRow } from '../lib/exportCsv';
+import { exportMoney, moneyBetween, type MoneyRow } from '../lib/exportCsv';
 import { formatMoney } from '../lib/money';
+import { localDate } from '../lib/time';
 
 const RANGES = [
   { value: 'this', label: 'This month' },
@@ -19,12 +20,12 @@ type Range = (typeof RANGES)[number]['value'];
 
 function bounds(range: Range): { from: number; to: number; label: string } {
   const now = new Date();
-  if (range === 'this') return { from: new Date(now.getFullYear(), now.getMonth(), 1).getTime(), to: Date.now(), label: now.toISOString().slice(0, 7) };
+  if (range === 'this') return { from: new Date(now.getFullYear(), now.getMonth(), 1).getTime(), to: Date.now() + 60_000, label: localDate(now).slice(0, 7) };
   if (range === 'last') {
     const start = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-    return { from: start.getTime(), to: new Date(now.getFullYear(), now.getMonth(), 1).getTime(), label: start.toISOString().slice(0, 7) };
+    return { from: start.getTime(), to: new Date(now.getFullYear(), now.getMonth(), 1).getTime(), label: localDate(start).slice(0, 7) };
   }
-  return { from: Date.now() - 90 * 86_400_000, to: Date.now(), label: '90-days' };
+  return { from: Date.now() - 90 * 86_400_000, to: Date.now() + 60_000, label: '90-days' };
 }
 
 /** Totals per currency, so Rs and $ are never added together. */
@@ -51,8 +52,8 @@ export default function Money() {
   useEffect(() => {
     let alive = true;
     setRows(null);
-    moneySince(window.from)
-      .then((all) => alive && setRows(all.filter((r) => r.notification.postedAt < window.to)))
+    moneyBetween(window.from, window.to)
+      .then((all) => alive && setRows(all))
       .catch(() => alive && setRows([]));
     return () => {
       alive = false;
@@ -97,7 +98,7 @@ export default function Money() {
             <StatTile label="Received" value={totals(rows, 'in')} />
           </View>
           <Text variant="caption" color="textMuted">
-            {rows.length} transaction{rows.length === 1 ? '' : 's'} from {byApp.map((a) => a.app).join(', ')}. Only alerts that clearly say debited, spent, sent, credited or received are counted.
+            {rows.length} transaction{rows.length === 1 ? '' : 's'} from {byApp.map((a) => a.app).join(', ')}. Only alerts that clearly say debited, spent, sent, credited or received are counted, and chats are skipped.
           </Text>
           <Button label="Export as CSV" icon={FileSpreadsheet} variant="secondary" onPress={() => void doExport()} />
           <SectionTitle title="Transactions" />

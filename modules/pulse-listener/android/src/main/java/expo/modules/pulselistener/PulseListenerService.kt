@@ -17,7 +17,10 @@ class PulseListenerService : NotificationListenerService() {
   private val labels = HashMap<String, String>()
   private var inserts = 0
 
-  private data class Content(val title: String, val text: String, val latest: String)
+  private data class Message(val text: String, val at: Long)
+
+  /** `messages` is filled for chats only: every unread message the app is showing, oldest first. */
+  private data class Content(val title: String, val text: String, val latest: String, val messages: List<Message> = emptyList())
 
   private fun appLabel(pkg: String): String = labels.getOrPut(pkg) {
     try {
@@ -28,8 +31,8 @@ class PulseListenerService : NotificationListenerService() {
   }
 
   /**
-   * Chat apps use MessagingStyle, where EXTRA_TEXT may only say "3 new messages". Read the newest
-   * message (with its sender in group chats) so search, rules and code detection see real content.
+   * Chat apps use MessagingStyle, where EXTRA_TEXT may only say "3 new messages". Read the messages
+   * themselves (with the sender in group chats) so search, rules and code detection see real content.
    */
   private fun contentOf(n: Notification): Content {
     val extras = n.extras
@@ -42,11 +45,15 @@ class PulseListenerService : NotificationListenerService() {
     if (style != null && newest?.text != null) {
       val sender = newest.person?.name?.toString()
       val group = style.isGroupConversation
+      val messages = style.messages.mapNotNull { m ->
+        val body = m.text?.toString()?.trim().orEmpty()
+        val from = m.person?.name?.toString()
+        if (body.isEmpty()) null else Message(if (group && from != null) "$from: $body" else body, m.timestamp)
+      }
       val conversation = style.conversationTitle?.toString()
-      val title = (conversation ?: extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: sender ?: "").trim()
-      val body = newest.text.toString().trim()
-      val text = if (group && sender != null) "$sender: $body" else body
-      return Content(title, text, text)
+      val title = Matching.conversationName((conversation ?: extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: sender ?: "").trim())
+      val text = messages.lastOrNull()?.text ?: ""
+      return Content(title, text, text, messages)
     }
     val title = (extras.getCharSequence(Notification.EXTRA_TITLE_BIG) ?: extras.getCharSequence(Notification.EXTRA_TITLE))?.toString()?.trim() ?: ""
     val lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
@@ -82,10 +89,31 @@ class PulseListenerService : NotificationListenerService() {
     if (content.title.isEmpty() && content.text.isEmpty()) return
 
     val app = appLabel(sbn.packageName)
-    val rule = Pulse.match(Pulse.rules(this), sbn.packageName, content.title, content.latest)
-    val code = if (prefs.getBoolean("codes", true)) Pulse.extractCode(content.title, content.latest) else null
+    val db = PulseDb.get(this)
+    // Judge a notification by when it was posted, not by when Android reconnected this listener: one that
+    // arrived before quiet hours must stay in the shade.
+    val postedAt = sbn.postTime
+    val chat = content.messages
+    val fresh: List<Message> = if (chat.isEmpty()) listOf(Message(content.text, postedAt)) else {
+      val kept = db.recent(sbn.key)
+      Matching.unseen(kept.texts, chat.map { it.text }, chat.last().at > kept.lastAt).map { i ->
+        val at = if (i == chat.lastIndex || chat[i].at <= 0) postedAt else chat[i].at.coerceIn(minOf(kept.lastAt, postedAt), postedAt)
+        Message(chat[i].text, at)
+      }
+    }
+
+    val rules = Pulse.rules(this)
+    fun ruleFor(text: String) = Pulse.match(rules, sbn.packageName, content.title, text, postedAt)
+    val newestRule = ruleFor(content.latest)
+    // Several chat messages can arrive at once: an urgent one counts even when it is not the last.
+    val urgent = if (newestRule?.action == "alert" || chat.isEmpty()) null else fresh.lastOrNull { ruleFor(it.text)?.action == "alert" }
+    val rule = urgent?.let { ruleFor(it.text) } ?: newestRule
+
+    val findCodes = prefs.getBoolean("codes", true)
+    fun codeIn(text: String) = if (findCodes) Pulse.extractCode(content.title, text) else null
+    val newestCode = codeIn(content.latest)
     // Quiet hours hold everything for the digest, except priority-alert rules and verification codes.
-    val quiet = rule?.action != "alert" && code == null && Pulse.inQuietHours(this)
+    val quiet = rule?.action != "alert" && newestCode == null && Pulse.inQuietHours(this, postedAt)
     val state = when {
       rule?.action == "mute" -> "muted"
       rule?.action == "digest" || quiet -> "digest"
@@ -93,24 +121,35 @@ class PulseListenerService : NotificationListenerService() {
     }
     val ruleName = rule?.name ?: if (quiet) "Quiet hours" else null
 
-    val id = PulseDb.get(this).insert(
-      PulseDb.Entry(sbn.key, sbn.packageName, app, content.title, content.text, n.category, sbn.postTime, state, ruleName, code)
-    )
+    val stored = fresh.mapNotNull { message ->
+      val code = if (chat.isEmpty()) newestCode else codeIn(message.text)
+      val entry = PulseDb.Entry(sbn.key, sbn.packageName, app, content.title, message.text, n.category, message.at, state, ruleName, code)
+      db.insert(entry, checkRepost = chat.isEmpty()).takeIf { it >= 0 }?.let { it to code }
+    }
 
     // Rules apply even to an unchanged re-post, otherwise a quieted notification would reappear.
     if (state == "muted" || state == "digest") {
+      if (stored.isEmpty()) db.markQuieted(sbn.key, state, ruleName ?: "Notivault")
       cancelNotification(sbn.key)
       cancelOrphanSummary(sbn)
     }
-    if (id < 0) return
-    if (rule?.action == "alert") Pulse.postAlert(this, sbn.key, app, content.title, content.latest, rule.name)
-    if (code != null) Pulse.postCode(this, app, code)
+    if (stored.isEmpty()) return
+    if (rule?.action == "alert") Pulse.postAlert(this, stored.last().first, sbn.key, app, content.title, urgent?.text ?: content.latest, rule.name)
+    // A code found while catching up after a reconnect has usually expired: keep it, but do not announce it.
+    val code = stored.mapNotNull { it.second }.lastOrNull()
+    if (code != null && System.currentTimeMillis() - postedAt < CODE_FRESH_MS) Pulse.postCode(this, app, code)
 
-    if (++inserts % 200 == 0) {
-      val days = prefs.getInt("retentionDays", 30)
-      if (days > 0) PulseDb.get(this).prune(System.currentTimeMillis() - days * 24L * 60 * 60 * 1000)
+    inserts += stored.size
+    if (inserts >= 200) {
+      inserts = 0
+      prune()
     }
-    Pulse.emit(PulseDb.get(this).byId(id))
+    stored.forEach { Pulse.emit(db.byId(it.first)) }
+  }
+
+  private fun prune() {
+    val days = Pulse.prefs(this).getInt("retentionDays", 30)
+    if (days > 0) PulseDb.get(this).prune(System.currentTimeMillis() - days * 24L * 60 * 60 * 1000)
   }
 
   /** When every child of a group has been removed, the app's own summary would linger: remove it too. */
@@ -136,9 +175,9 @@ class PulseListenerService : NotificationListenerService() {
     val key = sbn.key
     worker.execute {
       try {
-        PulseDb.get(this).markRemoved(key, System.currentTimeMillis(), by)
+        val reason = PulseDb.get(this).markRemoved(key, System.currentTimeMillis(), by)
         // A priority alert goes away with the notification it was raised for.
-        if (by != "pulse") Pulse.cancelAlert(this, key)
+        if (reason != "pulse") Pulse.cancelAlert(this, key)
       } catch (e: Exception) {
         // Ignore.
       }
@@ -150,6 +189,7 @@ class PulseListenerService : NotificationListenerService() {
     Pulse.prefs(this).edit().putLong("connectedAt", System.currentTimeMillis()).apply()
     val active = try { activeNotifications } catch (e: Exception) { null } ?: return
     active.forEach { sbn -> worker.execute { runCatching { handle(sbn) } } }
+    worker.execute { runCatching { prune() } }
   }
 
   override fun onListenerDisconnected() {
@@ -163,5 +203,9 @@ class PulseListenerService : NotificationListenerService() {
   override fun onDestroy() {
     worker.shutdown()
     super.onDestroy()
+  }
+
+  private companion object {
+    const val CODE_FRESH_MS = 10 * 60 * 1000L
   }
 }

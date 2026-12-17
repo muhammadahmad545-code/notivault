@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { extractCode } from './otp';
-import { matchRule, parseKeywords, validateRule } from './rules';
+import { extractCode, hideCode } from './otp';
+import { conversationName, hasWord, isWholeAppRule, matchRule, moveUp, parseKeywords, validateRule } from './rules';
 import type { PulseRule } from './rules';
 
 test('finds codes in common verification messages', () => {
@@ -61,4 +61,38 @@ test('rules can match a sender, skip exceptions and only apply during set hours'
   assert.equal(matchRule([night], 'a', 'ping', '', new Date(2026, 11, 9, 12, 0)), null);
   assert.match(validateRule(r({ keywords: ['a'], hours: { start: 60, end: 60 } })) ?? '', /same/);
   assert.equal(validateRule(r({ from: ['Boss'] })), null);
+});
+
+// The same cases run against the Kotlin copy in MatchingTest.kt.
+test('keywords and senders match whole words only', () => {
+  assert.equal(hasWord('mega sale today', 'sale'), true);
+  assert.equal(hasWord('winter sales!', 'sale'), true);
+  assert.equal(hasWord('get 50% off', '% off'), true);
+  assert.equal(hasWord('paid rs500', '500'), true);
+  assert.equal(hasWord('آج سیل ہے', 'سیل'), true);
+  assert.equal(hasWord('saleem: hello', 'sale'), false);
+  assert.equal(hasWord('an ideal day', 'deal'), false);
+  assert.equal(hasWord('khalid', 'ali'), false);
+  assert.equal(hasWord('anything', ''), false);
+});
+
+test('the message count is not part of a chat name', () => {
+  assert.equal(conversationName('Family Group (3 messages)'), 'Family Group');
+  assert.equal(conversationName('Family Group (2 new messages): Ali'), 'Family Group');
+  assert.equal(conversationName('Class (2019)'), 'Class (2019)');
+});
+
+test('a rule for one chat is not mistaken for the whole-app rule, and rules can be moved up', () => {
+  assert.equal(isWholeAppRule(rule({ apps: ['w'] }), 'w'), true);
+  assert.equal(isWholeAppRule(rule({ apps: ['w'], from: ['Family'] }), 'w'), false);
+  assert.equal(isWholeAppRule(rule({ apps: ['w'], hours: { start: 1, end: 2 } }), 'w'), false);
+  const list = [rule({ id: 'a' }), rule({ id: 'b' }), rule({ id: 'c' })];
+  assert.deepEqual(moveUp(list, 'c').map((r) => r.id), ['a', 'c', 'b']);
+  assert.deepEqual(moveUp(list, 'a').map((r) => r.id), ['a', 'b', 'c']);
+});
+
+test('codes are hidden in exported text, however they are spaced', () => {
+  assert.equal(hideCode('Your OTP is 482913. Ref 14829134', '482913'), 'Your OTP is ••••••. Ref 14829134');
+  assert.equal(hideCode('Your WhatsApp code: 123-456', '123456'), 'Your WhatsApp code: ••••••');
+  assert.equal(hideCode('No code here', null), 'No code here');
 });
