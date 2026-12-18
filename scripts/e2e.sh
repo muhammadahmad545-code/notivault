@@ -95,10 +95,14 @@ sleep 3
 adb shell "cmd notification post -S messaging --conversation 'Cricket Club' --message 'Bilal:Match starts at four' --message 'Usman:Bring the new ball' --message 'Bilal:Ground two please' club1 'club'" >/dev/null
 sleep 5
 if adb shell dumpsys notification --noredact | grep -q "kal milte hain"; then pass "a message from Saleem is not taken for a sale"; else fail "a message from Saleem is not taken for a sale"; fi
+# The inbox is newest first and expect only scrolls down, so start from the top for every message.
 scroll_top
 expect "Match starts at four" 10 "the first chat message of one update is kept"
+scroll_top
 expect "Bring the new ball" 5 "the second chat message of one update is kept"
+scroll_top
 expect "Ground two please" 5 "the next chat message is kept"
+scroll_top
 expect "3 in thread" 5 "each chat message is stored once"
 shot e2e-chat-messages
 
