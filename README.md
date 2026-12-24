@@ -2,8 +2,8 @@
 
 <h1 align="center">Notivault</h1>
 
-<p align="center"><b>A private, searchable inbox for every notification on your Android phone.</b><br>
-Read what was deleted, quiet what is noisy, and find last week's message. Everything stays on the phone: no account, no server, no tracking.</p>
+<p align="center"><b>See messages and hear voice notes after they are deleted.</b><br>
+Notivault keeps your messages, voice notes and photos the moment they arrive. Everything stays on your phone: no account, no server, no tracking.</p>
 
 <p align="center">
 <a href="https://github.com/muhammadahmad545-code/notivault/releases/latest"><img src="https://img.shields.io/github/v/release/muhammadahmad545-code/notivault?label=Download%20APK&style=for-the-badge&color=c2410c" alt="Download the latest APK"></a>
@@ -12,93 +12,95 @@ Read what was deleted, quiet what is noisy, and find last week's message. Everyt
 </p>
 
 <p align="center">
-<img src="docs/screenshots/inbox.png" width="24%" alt="The inbox: today's notifications grouped by conversation, with a one-time code picked out">
-<img src="docs/screenshots/rules.png" width="24%" alt="Rules that quiet, hold or escalate notifications">
-<img src="docs/screenshots/money.png" width="24%" alt="Money: spending and income read from bank and wallet alerts">
-<img src="docs/screenshots/insights-dark.png" width="24%" alt="Insights: how many notifications were quieted and the busiest hours, in the dark theme">
+<img src="docs/screenshots/chats.png" width="24%" alt="Chats: one line per person, with a count of deleted messages">
+<img src="docs/screenshots/chat.png" width="24%" alt="A chat with a deleted message and a deleted voice note that is playing">
+<img src="docs/screenshots/deleted.png" width="24%" alt="Deleted: every message and file the sender deleted or changed">
+<img src="docs/screenshots/photos.png" width="24%" alt="Files: a saved photo, matched to its probable sender">
 </p>
-<p align="center"><sub>Real screens from an Android emulator. The notifications in them are made up.</sub></p>
+<p align="center"><sub>Real screens from an Android emulator. The people and messages are made up, and a small test app plays WhatsApp.</sub></p>
 
-## Why it is interesting
+## What it does for you
 
-- **It keeps what apps take back.** When a chat message is edited or deleted, the original stays in your history, marked as removed by the app.
-- **Every chat message, once.** Messages that arrive together are all stored, and a chat that re-posts itself ten times adds nothing twice.
-- **It works with the app closed.** Capture, rules, code detection and digests run in native Kotlin inside Android's own notification system.
-- **Spending without bank access.** Debit and credit alerts from banks and wallets, in English, Roman Urdu and Urdu, become monthly totals. No SMS permission and no bank login.
-- **Tested like a person would use it.** Every code change installs the app on an emulator, posts real notifications, and checks that the right ones were kept, quieted and brought back.
+- **Read what was deleted.** Someone deletes a message: the original words are still in Notivault, marked *Deleted by sender*. Edited messages keep their first wording too.
+- **Hear deleted voice notes.** WhatsApp voice notes are copied within seconds of being downloaded and play inside the app, also after the sender deletes them.
+- **Keep photos, videos and documents** the same way.
+- **One chat per person**, like the app the messages came from. The *Deleted* tab shows only what somebody tried to take back.
+- **Know when it happens.** A silent notification says *Sara deleted a message in Family Group*. It never shows the message itself.
+- **Find anything.** Search every notification from every app, not only chats.
 
 ## Install
 
 1. Download **`notivault-<version>-arm64-v8a.apk`** from the [latest release](https://github.com/muhammadahmad545-code/notivault/releases/latest). It fits almost every phone from the last several years; `armeabi-v7a` is for older 32-bit phones.
 2. Open it and allow the install.
-3. Give Notivault **notification access** when it asks. On Android 13 or later you may first have to open App info, tap ⋮ and choose **Allow restricted settings**. The app walks you through both steps.
+3. Follow the setup. It asks for two things and says why:
+   - **Notification access**, to save the text of messages. Android may first ask you to open App info, tap ⋮ and choose **Allow restricted settings**, as it does for every app from outside the Play Store.
+   - **WhatsApp's media folder**, to save voice notes and photos. Android opens the right folder; tap *Use this folder*, then *Allow*. Notivault can read that folder and nothing else on your phone. You can skip this and keep text only.
 
 New versions are offered inside the app. See the [changelog](CHANGELOG.md) for what changed.
 
-## What it does
+## What it can and cannot save
 
-**Keep and find**
-- **Full history**, searchable by the start of any word: “inv pay” finds “Invoice payment due”.
-- **Star** what matters; starred notifications are never deleted by the history limit.
-- **Keep history for** 3 days up to a year, or forever.
-- **Remind me later**: in an hour, this evening, tomorrow, or any time you pick.
+Works from the moment you set it up:
 
-**Rules**: match by app, sender or chat, and words, with exceptions and hours. The first match decides.
+- The text of every message you get a notification for, in any chat app.
+- Voice notes, photos, videos and documents from WhatsApp and WhatsApp Business, once WhatsApp has downloaded them to the phone.
 
-| Action | What happens |
-|---|---|
-| **Quiet** | Removed from the shade, kept in Notivault |
-| **Hold for digest** | Removed now, summarised at the times you choose |
-| **Priority alert** | Repeated as a loud alert, even when that app is muted |
+It cannot:
 
-- The editor shows how many of your last 300 notifications a rule would have caught, before you save it.
-- **Quiet one conversation** from any of its messages; the rest of that app still comes through.
-- **Quiet hours** hold everything for the digest, except priority alerts and one-time codes.
+- **Bring back anything from before you set it up.**
+- **Save a file WhatsApp never downloaded.** Turn on *Media auto-download* in WhatsApp to save more. Voice notes normally download by themselves. If the sender deletes something before it has downloaded, there is nothing to save.
+- **Save text that had no notification:** a muted chat, or a chat that is open on your screen. Its files are still saved.
+- **Save view-once photos, videos or voice notes.** They are private on purpose, and Notivault does not try.
+- **Always know who sent a file.** WhatsApp does not write the sender on it. Notivault matches files to messages by time and length, says *Probably* when it is not certain, and *Sender not known* when it cannot tell.
+- **Save files from other chat apps.** They keep them where no other app can read them. A photo shown in the notification itself is saved.
 
-**Codes, money and insights**
-- **One-time codes** get a Copy button and a Quick Settings tile. Copied codes stay out of clipboard previews.
-- **Money** totals what you spent and received per currency, with the merchant or sender, and exports to CSV.
-- **Insights**: your noisiest apps, your busiest hour, and how much your rules quieted.
+Some phone makers stop apps in the background to save battery. If messages stop being saved, allow Notivault to run in the background in the phone's battery settings.
 
-**Yours to keep**
-- **Backup file** with every notification, rule and setting, optionally sealed with a password (AES-256-GCM).
-- **App lock** with fingerprint or screen lock.
-- **Your style**: light and dark themes, accent colours, fonts, text size and reduced motion.
-- **Updates itself** from this repository's releases.
+Notivault has been tested on Android 14 and 16 emulators with a test app that behaves like WhatsApp. WhatsApp itself can change how it works at any time.
+
+## Also in the app
+
+- **Quiet and important:** quiet a noisy app or one chat, or always get an alert for certain words or people. Quieted messages are still saved.
+- **One-time codes** get a Copy button and a Quick Settings tile.
+- **Remind me later** about any message, and **star** the ones to keep for good.
+- **Money**, under *Extras* in Settings: spending and income read from bank and wallet alerts, in English, Roman Urdu and Urdu. A guide, not a bank statement.
+- **Backup file** with your messages, rules and settings, optionally sealed with a password (AES-256-GCM). Saved voice notes and photos are not in it; share or star the ones that matter.
+- **App lock** with fingerprint, face or screen lock. It covers saved files too.
+- **Your style:** light and dark themes, accent colours, fonts and text size.
+
+## Storage
+
+You choose how long to keep messages and files (3 days up to forever) and how much space files may use (1 GB unless you change it). When that is full, the oldest files go first; starred ones stay. Files over 100 MB are skipped, and Notivault stops copying when the phone is nearly full.
+
+## Privacy
+
+Messages and files are kept in the app's private storage, left out of Android's cloud backup, and never uploaded. Something leaves the phone only if you share it or save a backup yourself. The only network request Notivault makes is the update check against GitHub.
+
+Other people deleted these messages for a reason. Please keep what you read to yourself.
 
 ## How it works
 
 ```
-Android ──▶ PulseListenerService (NotificationListenerService, Kotlin)
-              ├─ extract title / text / every new chat message
-              ├─ match rules ─▶ cancel from shade · repost as alert
-              ├─ detect codes ─▶ "Copy" notification
-              └─ SQLite + FTS4 full-text index ◀── React Native UI (query, stats)
-DigestReceiver (exact alarm) ─▶ summary notification at digest times
+Android notification ──▶ PulseListenerService (Kotlin)
+                           ├─ new chat messages, each stored once
+                           ├─ "deleted" notice, edit, or message gone ─▶ mark the original
+                           ├─ rules ─▶ quiet · alert
+                           └─ SQLite + FTS4 index ◀── React Native UI
+WhatsApp media folder ───▶ MediaVault (Kotlin) ─▶ private copy ─▶ matched by kind, time and length
 ```
 
-- The listener runs as part of Android's notification system, so it works whether or not the app is open. Rules, digest times and options are mirrored into native storage for that reason.
-- A chat app re-posts its whole list of unread messages each time one arrives. Notivault compares that list with what it already has, so every message is stored exactly once, even when several arrive together.
-- Code detection only considers messages that talk about codes, and ignores years and digits that are part of longer numbers. Codes and rules exist in both Kotlin (the listener) and TypeScript (the rule preview and exports), and the same cases are tested in both.
+- The listener is part of Android's notification system, so saving works whether or not the app is open.
+- A chat app re-posts its unread messages each time something changes. Notivault compares that list with what it already has. A message replaced by a deletion notice, in many languages, or missing from the middle of the list, is marked and its original kept.
+- The media folder is read through Android's own folder permission. No broad storage permission is asked for, and WhatsApp's files are never changed.
+- Notivault never touches WhatsApp's encryption or databases.
 
 ## Built with
 
 - React Native 0.88 + Expo SDK 58, TypeScript, Expo Router
-- Kotlin Expo module: `NotificationListenerService`, SQLite with an FTS4 full-text index, alarms and broadcast receivers
+- Kotlin Expo module: `NotificationListenerService`, Storage Access Framework, SQLite with an FTS4 full-text index
 - [Basalt Core](https://github.com/muhammadahmad545-code/basalt-core) for the shared theme, UI kit, settings and updater
-- **29 unit tests** for rules, codes, money, backups and times, and **5 more in Kotlin** for the listener's own copy of the rules and for chat messages
-- **End-to-end tests** that drive the finished app on an Android emulator before a change counts as passing
-
-## Privacy
-
-Notifications contain your messages, so they are stored only in the app's private storage, left out of Android's cloud backup, and never uploaded. A backup or CSV file leaves the phone only if you save or share it yourself. The only network request Notivault makes is the update check against GitHub.
-
-## Honest limits
-
-- Android lets an app read notifications but not stop their sound. *Quiet* removes one at once, but the original app may already have played its sound. For full silence, turn that app's sound off in Android's settings.
-- On Android 15 and later, the system may hide one-time codes from apps like this one.
-- “Removed by app” also appears when you read a message on another device, because Android reports both the same way.
-- Money reads only clear wording and can miss an unusual alert. Two payments of the same amount reported by two apps within three minutes count as one. Use it as a guide, not as a bank statement.
+- **35 unit tests** in TypeScript and **13 in Kotlin**
+- **End-to-end tests** on emulators: a stand-in chat app sends messages, voice notes and photos, deletes them, and the test checks they can still be read and played. They also restore a 1.7.1 backup and update from 1.7.1.
 
 ## Development
 
