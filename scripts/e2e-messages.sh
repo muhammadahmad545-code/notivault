@@ -97,10 +97,20 @@ shot msg-chats
 expect "1 deleted" 5 "the chat list counts deleted messages"
 scroll_to "Bilal" >/dev/null; tap_text "Bilal"; sleep 4
 expect "Deleted by sender" 10 "the chat shows the deleted voice note"
-if tap_text "Play voice note"; then sleep 1; expect "/ 0:12" 5 "the deleted voice note plays, 12 seconds long"; else fail "the deleted voice note has a play button"; fi
-P1=$(grep -oE 'text="[0-9]:[0-9]{2} / 0:12"' /tmp/ui.xml | head -1); sleep 2; dump
-P2=$(grep -oE 'text="[0-9]:[0-9]{2} / 0:12"' /tmp/ui.xml | head -1)
-if [ -n "$P2" ] && [ "$P1" != "$P2" ]; then pass "playback moves on ($P1 then $P2)"; else fail "playback moves on ($P1 then $P2)"; fi
+# The screen can only be read once it stops moving, which is after the voice note has ended. So ask Android
+# whether the app is playing sound at this moment, then check that it played through to the end.
+playing() { adb shell dumpsys audio | grep "u/pid:$APP_UID/" | grep -q "state:started"; }
+APP_UID=$(adb shell pm list packages -U $PKG | grep -oE 'uid:[0-9]+' | head -1 | cut -d: -f2)
+if playing; then fail "nothing plays before the button is tapped"; else pass "nothing plays before the button is tapped"; fi
+if tap_text "Play voice note"; then
+  sleep 3
+  if playing; then pass "Android plays the deleted voice note"; else fail "Android plays the deleted voice note"; adb shell dumpsys audio | grep "u/pid:" | tail -5; fi
+  sleep 11
+  expect "0:12 / 0:12" 5 "the deleted voice note plays to its end, 12 seconds"
+  if playing; then fail "the sound stops at the end"; else pass "the sound stops at the end"; fi
+else
+  fail "the deleted voice note has a play button"
+fi
 shot msg-playing
 adb shell input keyevent KEYCODE_BACK; sleep 2
 
