@@ -9,8 +9,8 @@ import java.util.Calendar
 
 class MatchingTest {
   private fun rule(id: String, apps: Set<String> = emptySet(), keywords: List<String> = emptyList(), action: String = "mute",
-    from: List<String> = emptyList(), except: List<String> = emptyList(), hours: Pair<Int, Int>? = null) =
-    Pulse.Rule(id, id, apps, keywords, action, from, except, hours)
+    from: List<String> = emptyList(), except: List<String> = emptyList(), hours: Pair<Int, Int>? = null, exact: Boolean = false) =
+    Pulse.Rule(id, id, apps, keywords, action, from, except, hours, exact)
 
   private fun at(hour: Int, minute: Int) = Calendar.getInstance().apply { set(2026, 11, 9, hour, minute, 0) }.timeInMillis
 
@@ -60,6 +60,9 @@ class MatchingTest {
     val family = listOf(rule("f", from = listOf("family group")))
     assertEquals("f", Pulse.match(family, "x", "Family Group (2 messages)", "hi")?.id)
     assertNull(Pulse.match(family, "x", "Ali", "Family Group says hi"))
+    val ali = listOf(rule("ali", from = listOf("ali"), exact = true))
+    assertEquals("ali", Pulse.match(ali, "x", "Ali (2 messages)", "hi")?.id)
+    assertNull("another Ali is not quieted", Pulse.match(ali, "x", "Ali Khan", "hi"))
   }
 
   @Test fun codesAreReadLikeTheReferenceInOtpTs() {

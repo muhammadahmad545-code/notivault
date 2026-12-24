@@ -4,6 +4,12 @@
   <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
   <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
 
+  <!-- Only to know whether WhatsApp is on this phone, for the setup screen. -->
+  <queries>
+    <package android:name="com.whatsapp" />
+    <package android:name="com.whatsapp.w4b" />
+  </queries>
+
   <application>
     <service
       android:name="expo.modules.pulselistener.PulseListenerService"
@@ -25,7 +31,13 @@
         <action android:name="android.service.quicksettings.action.QS_TILE" />
       </intent-filter>
     </service>
-    <receiver android:name="expo.modules.pulselistener.DigestReceiver" android:exported="false" />
+    <provider
+      android:name="expo.modules.pulselistener.MediaFileProvider"
+      android:authorities="${applicationId}.notivault.media"
+      android:exported="false"
+      android:grantUriPermissions="true">
+      <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/notivault_media_paths" />
+    </provider>
     <receiver android:name="expo.modules.pulselistener.ReminderReceiver" android:exported="false" />
     <receiver android:name="expo.modules.pulselistener.PulseBootReceiver" android:exported="true">
       <intent-filter>

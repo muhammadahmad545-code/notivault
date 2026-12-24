@@ -1,13 +1,13 @@
 import { Chip, Pressable, Text, formatRelativeTime, useTheme } from '@basalt/core';
 import BellOff from 'lucide-react-native/icons/bell-off';
-import Clock3 from 'lucide-react-native/icons/clock-3';
 import KeyRound from 'lucide-react-native/icons/key-round';
-import MessagesSquare from 'lucide-react-native/icons/messages-square';
+import Paperclip from 'lucide-react-native/icons/paperclip';
 import Star from 'lucide-react-native/icons/star';
 import Trash from 'lucide-react-native/icons/trash';
 import React from 'react';
 import { View } from 'react-native';
 import type { CapturedNotification } from '../../modules/pulse-listener';
+import { KIND_LABEL } from '../lib/messages';
 
 const HUES = [12, 32, 160, 200, 230, 265, 300, 340];
 
@@ -29,7 +29,6 @@ export function AppAvatar({ name, pkg, size = 40 }: { name: string; pkg: string;
 
 export function NotificationRow({ item, onPress }: { item: CapturedNotification; onPress: () => void }) {
   const { colors, spacing } = useTheme();
-  const deletedByApp = item.removedBy === 'app' && item.state === 'shown';
   return (
     <Pressable
       accessibilityRole="button"
@@ -57,13 +56,12 @@ export function NotificationRow({ item, onPress }: { item: CapturedNotification;
         <Text color="textMuted" numberOfLines={2}>
           {item.text}
         </Text>
-        {item.code || item.state !== 'shown' || item.versions > 1 || deletedByApp ? (
+        {item.code || item.state !== 'shown' || item.gone || item.media ? (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, marginTop: spacing.xs }}>
             {item.code ? <Chip label={item.code} icon={KeyRound} /> : null}
             {item.state === 'muted' ? <Chip label="Quieted" icon={BellOff} /> : null}
-            {item.state === 'digest' ? <Chip label="In digest" icon={Clock3} /> : null}
-            {item.versions > 1 ? <Chip label={`${item.versions} in thread`} icon={MessagesSquare} /> : null}
-            {deletedByApp ? <Chip label="Removed by app" icon={Trash} tone="warning" /> : null}
+            {item.media ? <Chip label={`${KIND_LABEL[item.media.kind]} saved`} icon={Paperclip} /> : null}
+            {item.gone ? <Chip label={item.gone === 'deleted' ? 'Deleted by sender' : 'Edited later'} icon={Trash} tone={item.gone === 'deleted' ? 'danger' : 'warning'} /> : null}
           </View>
         ) : null}
       </View>

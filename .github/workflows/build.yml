@@ -123,18 +123,29 @@ jobs:
           fail_on_unmatched_files: true
 
   smoke:
-    name: Emulator smoke test
+    name: Emulator test (${{ matrix.part }})
     needs: apk
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-latest
     # Stop a stuck emulator instead of waiting 6 hours.
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: everyday, script: scripts/e2e.sh, api: 34 }
+          - { part: messages, script: scripts/e2e-messages.sh, api: 34 }
+          # The folder screen is Android's own, so check it on a newer version too.
+          - { part: messages-new-android, script: scripts/e2e-messages.sh, api: 36 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: notivault-apk
           path: dist
+      - name: Build the test chat app
+        if: matrix.part != 'everyday'
+        run: bash scripts/fakechat/build.sh /tmp/fakechat.apk
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -143,15 +154,15 @@ jobs:
       - name: Run on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: TABS="Digest Insights Settings" bash scripts/smoke.sh "$(ls dist/*-x86_64.apk | head -1)" dev.basalt.pulse Inbox
+          script: E2E="${{ matrix.script }}" TABS="Deleted Files All Settings" bash scripts/smoke.sh "$(ls dist/*-x86_64.apk | head -1)" dev.basalt.pulse Chats
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: smoke
+          name: smoke-${{ matrix.part }}
           path: smoke/
           retention-days: 7

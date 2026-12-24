@@ -1,32 +1,37 @@
-import { Appear, Badge, Button, Card, Chip, Header, IconButton, Screen, SectionTitle, Text, formatRelativeTime, toMessage, useTheme, useToast } from '@basalt/core';
+import { Badge, Button, Card, Chip, Header, IconButton, Screen, SectionTitle, Text, formatRelativeTime, toMessage, useTheme, useToast } from '@basalt/core';
 import * as Clipboard from 'expo-clipboard';
+import * as Crypto from 'expo-crypto';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import BellOff from 'lucide-react-native/icons/bell-off';
 import AlarmClock from 'lucide-react-native/icons/alarm-clock';
-import AppWindow from 'lucide-react-native/icons/app-window';
 import Copy from 'lucide-react-native/icons/copy';
 import KeyRound from 'lucide-react-native/icons/key-round';
-import ListFilter from 'lucide-react-native/icons/list-filter';
+import MessageCircle from 'lucide-react-native/icons/message-circle';
+import Share2 from 'lucide-react-native/icons/share-2';
 import Star from 'lucide-react-native/icons/star';
 import Trash2 from 'lucide-react-native/icons/trash';
 import { TimeField } from '../../components/TimeField';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, View } from 'react-native';
 import type { CapturedNotification } from '../../../modules/pulse-listener';
+import { missingFile } from '../../components/Bubble';
 import { AppAvatar } from '../../components/NotificationRow';
-import { conversationName } from '../../lib/rules';
-import { Listener } from '../../lib/settings';
+import { SavedFile, useOpenFile } from '../../components/SavedFile';
+import { chatRule, conversationName, setChatRule } from '../../lib/rules';
+import { Listener, rulesSetting, syncNative } from '../../lib/settings';
 import { defaultReminder } from '../../lib/time';
 import { requestNotifications } from '../../lib/useSetup';
 
 const REMOVED: Record<string, string> = {
   opened: 'You opened it',
   dismissed: 'You dismissed it',
-  app: 'The app removed it (for example, a deleted message)',
-  pulse: 'Notivault removed it from the shade',
+  app: 'The app cleared it, usually because the chat was read',
+  pulse: 'Quieted by Notivault',
   expired: 'It expired',
   other: 'It was removed',
 };
+
+const short = (name: string) => (name.length > 24 ? `${name.slice(0, 22)}…` : name);
 
 function laterOptions(): { label: string; at: number }[] {
   const now = new Date();
@@ -54,6 +59,8 @@ export default function Detail() {
   const [pickDay, setPickDay] = useState<0 | 1>(suggested.day);
   const [pickMinute, setPickMinute] = useState(suggested.minute);
   const [reminder, setReminder] = useState<number | null>(null);
+  const [rules, setRules] = rulesSetting.use();
+  const openFile = useOpenFile();
 
   const load = useCallback(() => {
     setReminder(Listener.reminderAt(Number(id)));
@@ -90,13 +97,20 @@ export default function Detail() {
     );
   }
 
-  const chat = conversationName(item.title);
+  const chat = item.chat ?? conversationName(item.title);
+  const quiet = chatRule(rules, item.package, chat)?.action === 'mute';
+  const toggleQuiet = () => {
+    setRules(setChatRule(rules, Crypto.randomUUID(), item.package, chat, quiet ? null : 'mute'));
+    const error = syncNative();
+    toast(error ?? (quiet ? `${chat} shows notifications again` : `${chat} is quiet now. It is still saved here.`), error ? 'danger' : 'success');
+  };
+  const missing = missingFile(item);
 
   const toggleStar = async () => {
     try {
       await Listener.setStarred(item.id, !item.starred);
       setItem({ ...item, starred: !item.starred });
-      toast(item.starred ? 'Removed from starred' : 'Starred. Starred notifications are never deleted by retention.', 'success');
+      toast(item.starred ? 'No longer starred' : 'Starred: kept until you delete it', 'success');
     } catch (error) {
       toast(toMessage(error), 'danger');
     }
@@ -115,7 +129,7 @@ export default function Detail() {
   };
 
   const remove = () =>
-    Alert.alert('Delete this notification?', 'It is removed from Notivault only, with any reminder you set for it.', [
+    Alert.alert('Delete this notification?', 'It is deleted from Notivault only, with its saved file and any reminder.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
@@ -132,7 +146,7 @@ export default function Detail() {
     ]);
 
   return (
-    <Screen aurora>
+    <Screen>
       <Header
         title={item.app}
         subtitle={new Date(item.postedAt).toLocaleString()}
@@ -144,7 +158,6 @@ export default function Detail() {
           </View>
         }
       />
-      <Appear index={0}>
         <Card variant="raised" style={{ gap: spacing.md }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
             <AppAvatar name={item.app} pkg={item.package} size={52} />
@@ -152,26 +165,37 @@ export default function Detail() {
               <Text variant="heading" selectable>
                 {item.title || item.app}
               </Text>
-              <Text variant="caption" color="textFaint" selectable>
-                {item.package}
-              </Text>
+              {item.sender ? <Text color="textMuted">from {item.sender}</Text> : null}
             </View>
           </View>
           <Text selectable style={{ fontSize: 16, lineHeight: 24 }}>
             {item.text}
           </Text>
+          {item.media ? <SavedFile media={item.media} title={chat || item.app} /> : null}
+          {item.media && !item.media.sure ? (
+            <Text variant="caption" color="textMuted">
+              Probably this file: WhatsApp does not say who sent it, so it was matched by time.
+            </Text>
+          ) : null}
+          {missing ? (
+            <Text variant="caption" color="textMuted">
+              {missing}
+            </Text>
+          ) : null}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs }}>
+            {item.gone === 'deleted' ? <Badge label={`Deleted by sender · ${formatRelativeTime(item.goneAt ?? item.postedAt)}`} tone="danger" /> : null}
+            {item.gone === 'edited' ? <Badge label="This is the message before it was edited" tone="warning" /> : null}
+            {item.gone !== 'deleted' && item.media?.goneBy === 'removed' ? <Badge label="The file is no longer in WhatsApp" tone="danger" /> : null}
             {item.state === 'muted' ? <Badge label={`Quieted by “${item.ruleName}”`} tone="muted" /> : null}
-            {item.state === 'digest' ? <Badge label={`Held for digest by “${item.ruleName}”`} tone="accent" /> : null}
-            {item.removedAt ? <Badge label={`${REMOVED[item.removedBy ?? 'other']} · ${formatRelativeTime(item.removedAt)}`} tone={item.removedBy === 'app' ? 'warning' : 'muted'} /> : null}
+            {item.removedAt ? <Badge label={`${REMOVED[item.removedBy ?? 'other']} · ${formatRelativeTime(item.removedAt)}`} tone="muted" /> : null}
           </View>
         </Card>
-      </Appear>
 
       <View style={{ flexDirection: 'row', gap: spacing.sm }}>
         <Button label="Copy" icon={Copy} variant="secondary" onPress={() => copy(`${item.title}\n${item.text}`.trim(), 'Text')} style={{ flex: 1 }} />
         <Button label="Remind me" icon={AlarmClock} variant="secondary" onPress={() => setShowLater(!showLater)} style={{ flex: 1 }} />
       </View>
+      {item.media ? <Button label="Share or save the file" icon={Share2} variant="secondary" onPress={() => openFile(item.media!.id, true)} /> : null}
       {item.code ? <Button label={`Copy code ${item.code}`} icon={KeyRound} size="lg" onPress={() => copy(item.code!, 'Code')} /> : null}
       {reminder ? (
         <Card style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
@@ -223,17 +247,16 @@ export default function Detail() {
         </Card>
       ) : null}
 
-      {thread.length > 1 ? (
+      {/* A chat has its own screen; other notifications show how they changed over time. */}
+      {item.chat ? (
+        <Button label="Open the chat" icon={MessageCircle} variant="secondary" onPress={() => router.push({ pathname: '/chat', params: { pkg: item.package, app: item.app, name: item.chat! } })} />
+      ) : thread.length > 1 ? (
         <>
-          <SectionTitle title={`Thread · ${thread.length}${thread.length === 100 ? '+' : ''}`} />
-          <Text variant="caption" color="textMuted">
-            Everything this app posted under the same notification: a chat’s messages, or the versions of an edited one.
-          </Text>
+          <SectionTitle title={`Earlier versions · ${thread.length}${thread.length === 100 ? '+' : ''}`} />
           {thread.map((v) => (
             <Card key={v.id} style={{ gap: spacing.xs, borderColor: v.id === item.id ? colors.accent : colors.border }}>
               <Text variant="caption" color="textFaint">
                 {new Date(v.postedAt).toLocaleString()}
-                {v.removedBy === 'app' ? ' · removed by app' : ''}
               </Text>
               {v.title && v.title !== item.title ? <Text variant="bodyStrong">{v.title}</Text> : null}
               <Text selectable color="textMuted">
@@ -244,19 +267,8 @@ export default function Detail() {
         </>
       ) : null}
 
-      <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-        <Button label={`About ${item.app}`} icon={AppWindow} variant="ghost" onPress={() => router.push({ pathname: '/app/[pkg]', params: { pkg: item.package, name: item.app } })} style={{ flex: 1 }} />
-        <Button label="Make a rule" icon={ListFilter} variant="ghost" onPress={() => router.push({ pathname: '/rules/[id]', params: { id: 'new', pkg: item.package, app: item.app } })} style={{ flex: 1 }} />
-      </View>
-      <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-        <Button
-          label={`Quiet “${chat.length > 24 ? `${chat.slice(0, 22)}…` : chat || item.app}”`}
-          icon={BellOff}
-          variant="ghost"
-          onPress={() => router.push({ pathname: '/rules/[id]', params: { id: 'new', pkg: item.package, app: item.app, from: chat } })}
-          style={{ flex: 1 }}
-        />
-      </View>
+      <Button label={quiet ? `Stop quieting “${short(chat || item.app)}”` : `Quiet “${short(chat || item.app)}”`} icon={BellOff} variant="ghost" onPress={toggleQuiet} />
+      <Button label={`Quiet all of ${item.app}`} icon={BellOff} variant="ghost" onPress={() => router.push({ pathname: '/rules/[id]', params: { id: 'new', pkg: item.package, app: item.app } })} />
     </Screen>
   );
 }

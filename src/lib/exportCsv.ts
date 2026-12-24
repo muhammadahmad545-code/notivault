@@ -2,7 +2,6 @@ import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import type { CapturedNotification } from '../../modules/pulse-listener';
 import { csvCell, isChatApp, parseMoney, uniqueMoney } from './money';
-import { extractCode, hideCode } from './otp';
 import { Listener } from './settings';
 import { localDate, localDateTime } from './time';
 
@@ -12,7 +11,7 @@ export async function readSince(since: number, until: number | null = null, cap 
   let beforeAt: number | null = until;
   let beforeId: number | null = until === null ? null : 0;
   while (out.length < cap) {
-    const page = await Listener.query(null, null, null, beforeAt, beforeId, 500);
+    const page = await Listener.query(null, null, null, null, beforeAt, beforeId, 500);
     if (page.length === 0) break;
     for (const row of page) {
       if (row.postedAt < since) return out;
@@ -44,18 +43,6 @@ async function share(name: string, lines: string[]): Promise<void> {
   // The leading mark tells Excel the file is UTF-8, so Urdu text opens correctly.
   file.write(`\uFEFF${lines.join('\r\n')}`);
   await Sharing.shareAsync(file.uri, { mimeType: 'text/csv', dialogTitle: name, UTI: 'public.comma-separated-values-text' });
-}
-
-/** History as CSV. One-time codes are hidden, also inside the text and when the code helper was off. */
-export async function exportHistory(days: number): Promise<number> {
-  const rows = await readSince(Date.now() - days * 86_400_000);
-  const lines = ['time,app,title,text,state,rule,removed_by'];
-  for (const r of rows) {
-    const code = r.code ?? extractCode(r.title, r.text);
-    lines.push([when(r.postedAt), r.app, hideCode(r.title, code), hideCode(r.text, code), r.state, r.ruleName, r.removedBy].map(csvCell).join(','));
-  }
-  await share(`notivault-history-${localDate(new Date())}.csv`, lines);
-  return rows.length;
 }
 
 export interface MoneyRow {

@@ -33,16 +33,19 @@ class PulseListenerModule : Module() {
   }
 
   private var pendingPick: Promise? = null
+  /** Turns what the user picked into the promise's answer. Null = just the address of the file. */
+  private var onPicked: ((Uri) -> Any?)? = null
 
-  private fun pick(intent: Intent, promise: Promise) {
+  private fun pick(intent: Intent, promise: Promise, problem: String = "No file app on this phone can do this.", then: ((Uri) -> Any?)? = null) {
     val activity = appContext.currentActivity ?: return promise.reject(PulseError("Notivault is not in the foreground."))
     pendingPick?.resolve(null)
     pendingPick = promise
+    onPicked = then
     try {
       activity.startActivityForResult(intent, PICK_REQUEST)
     } catch (e: Exception) {
       pendingPick = null
-      promise.reject(PulseError("No file app on this phone can open a backup."))
+      promise.reject(PulseError(problem))
     }
   }
 
@@ -74,17 +77,22 @@ class PulseListenerModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("PulseListener")
 
-    Events("onNotification")
+    Events("onNotification", "onChange", "onPlayer")
 
     OnCreate {
       Pulse.listener = { row -> runCatching { sendEvent("onNotification", row) } }
       // Android drops an app's alarms when it is force-stopped, so set them again on every start.
-      runCatching { Pulse.scheduleDigest(context) }
       runCatching { Pulse.rearmReminders(context) }
+      Pulse.changeListener = { runCatching { sendEvent("onChange", emptyMap<String, Any?>()) } }
+      VoicePlayer.onState = { state -> runCatching { sendEvent("onPlayer", state) } }
+      runCatching { MediaVault.get(context).start() }
     }
 
     OnDestroy {
       Pulse.listener = null
+      Pulse.changeListener = null
+      VoicePlayer.onState = null
+      VoicePlayer.stop()
     }
 
     Function("isListenerEnabled") {
@@ -111,9 +119,95 @@ class PulseListenerModule : Module() {
       if (Build.VERSION.SDK_INT >= 31) start(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")))
     }
 
-    AsyncFunction("query") { search: String?, pkg: String?, state: String?, beforeAt: Double?, beforeId: Double?, limit: Int ->
-      db().query(search, pkg, state, beforeAt?.toLong(), beforeId?.toLong(), limit)
+    AsyncFunction("query") { search: String?, pkg: String?, state: String?, chat: String?, beforeAt: Double?, beforeId: Double?, limit: Int ->
+      db().query(search, pkg, state, chat, beforeAt?.toLong(), beforeId?.toLong(), limit)
     }
+
+    AsyncFunction("chats") { db().chats() }
+
+    AsyncFunction("deleteChat") { pkg: String, chat: String ->
+      db().chatIds(pkg, chat).forEach { id ->
+        if (Pulse.reminderAt(context, id) != null) Pulse.cancelReminder(context, id)
+        db().mediaOf(id).forEach { MediaVault.get(context).remove(it) }
+      }
+      db().deleteChat(pkg, chat)
+    }
+
+    // ---- saved media ----
+
+    AsyncFunction("media") { filter: String?, beforeAt: Double?, beforeId: Double?, limit: Int ->
+      db().media(filter, beforeAt?.toLong(), beforeId?.toLong(), limit)
+    }
+
+    AsyncFunction("mediaStatus") {
+      val vault = MediaVault.get(context)
+      val connected = vault.sources().map { it.pkg }.toSet()
+      mapOf(
+        "folders" to listOf(MediaVault.WHATSAPP to "WhatsApp", MediaVault.BUSINESS to "WhatsApp Business").map { (pkg, label) ->
+          mapOf("package" to pkg, "label" to label, "installed" to vault.installed(pkg), "connected" to (pkg in connected))
+        },
+        "bytes" to db().mediaBytes().toDouble(),
+        "count" to db().mediaCount()
+      )
+    }
+
+    /** Android's folder screen, opened at the app's media folder. False when cancelled. */
+    AsyncFunction("connectFolder") { pkg: String, promise: Promise ->
+      val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+      if (Build.VERSION.SDK_INT >= 26) intent.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, MediaVault.folderHint(pkg))
+      pick(intent, promise) { uri ->
+        if (MediaVault.get(context).connect(uri) == null) throw CodedException("ERR_WRONG_FOLDER", "That is not WhatsApp's Media folder. Try again and pick the folder called Media.", null)
+        true
+      }
+    }
+
+    AsyncFunction("disconnectFolder") { pkg: String -> MediaVault.get(context).disconnect(pkg) }
+
+    Function("setMediaOptions") { kinds: String, limitMb: Int -> MediaVault.get(context).applyOptions(kinds, limitMb) }
+
+    Function("setDeletedAlerts") { on: Boolean -> Pulse.prefs(context).edit().putBoolean("deletedAlerts", on).apply() }
+
+    AsyncFunction("starMedia") { id: Double, starred: Boolean -> db().starMedia(id.toLong(), starred) }
+
+    AsyncFunction("deleteMedia") { id: Double -> MediaVault.get(context).remove(id.toLong()) }
+
+    /** Opens a saved file in the phone's own viewer, or Android's share sheet. Settles when the user comes back. */
+    AsyncFunction("openMedia") { id: Double, share: Boolean, promise: Promise ->
+      val stored = db().mediaFile(id.toLong())
+      if (stored == null) {
+        promise.reject(PulseError("This file is no longer saved."))
+        return@AsyncFunction
+      }
+      // Installing an app someone sent must not look like it comes from Notivault.
+      if (!share && stored.path.endsWith(".apk")) {
+        promise.reject(PulseError("Notivault does not open app files. Use Share to save it somewhere first."))
+        return@AsyncFunction
+      }
+      val name = stored.name.ifEmpty { java.io.File(stored.path).name }
+      val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.notivault.media", java.io.File(stored.path), name)
+      val mime = stored.mime ?: "application/octet-stream"
+      val intent = if (share) {
+        val send = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        send.clipData = android.content.ClipData.newRawUri(name, uri)
+        Intent.createChooser(send, name)
+      } else {
+        Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      }
+      pick(intent, promise, "No app on this phone can open this kind of file.") { true }
+    }
+
+    Function("play") { id: Double ->
+      val stored = db().mediaFile(id.toLong()) ?: throw PulseError("This voice note is no longer saved.")
+      VoicePlayer.play(context, id.toLong(), stored.path)
+    }
+
+    Function("pause") { VoicePlayer.pause() }
+
+    Function("seek") { ms: Double -> VoicePlayer.seek(ms.toInt()) }
+
+    Function("setSpeed") { speed: Double -> VoicePlayer.setSpeed(speed.toFloat()) }
+
+    Function("stopPlayer") { VoicePlayer.stop() }
 
     AsyncFunction("setStarred") { id: Double, starred: Boolean -> db().setStarred(id.toLong(), starred) }
 
@@ -137,26 +231,20 @@ class PulseListenerModule : Module() {
 
     AsyncFunction("apps") { db().apps() }
 
-    AsyncFunction("stats") { since: Double, pkg: String? -> db().stats(since.toLong(), pkg) }
-
     AsyncFunction("deleteAll") {
       Pulse.cancelAllReminders(context)
+      VoicePlayer.stop()
+      MediaVault.get(context).removeAll()
       db().deleteAll()
     }
 
     AsyncFunction("deleteOne") { id: Double ->
       Pulse.cancelReminder(context, id.toLong())
+      db().mediaOf(id.toLong()).forEach { MediaVault.get(context).remove(it) }
       db().delete(id.toLong())
     }
 
-    Function("digestSince") { Pulse.digestSince(context).toDouble() }
-
     Function("setRules") { json: String -> Pulse.prefs(context).edit().putString("rules", json).apply() }
-
-    Function("setDigestTimes") { json: String ->
-      Pulse.prefs(context).edit().putString("digestTimes", json).apply()
-      Pulse.scheduleDigest(context)
-    }
 
     AsyncFunction("setOptions") { codes: Boolean, includeOngoing: Boolean, retentionDays: Int ->
       Pulse.prefs(context).edit()
@@ -165,14 +253,28 @@ class PulseListenerModule : Module() {
         .putInt("retentionDays", retentionDays)
         .apply()
       if (retentionDays > 0) db().prune(System.currentTimeMillis() - retentionDays * 24L * 60 * 60 * 1000)
+      MediaVault.get(context).pruneSoon()
     }
 
     OnActivityResult { _, payload ->
       if (payload.requestCode != PICK_REQUEST) return@OnActivityResult
       val promise = pendingPick ?: return@OnActivityResult
       pendingPick = null
+      val then = onPicked
+      onPicked = null
       val uri = payload.data?.data
-      if (payload.resultCode != Activity.RESULT_OK || uri == null) promise.resolve(null) else promise.resolve(uri.toString())
+      if (payload.resultCode != Activity.RESULT_OK || uri == null) return@OnActivityResult promise.resolve(null)
+      if (then == null) return@OnActivityResult promise.resolve(uri.toString())
+      // Looking into the folder can take a moment: keep it off the main thread.
+      kotlin.concurrent.thread {
+        try {
+          promise.resolve(then(uri))
+        } catch (e: CodedException) {
+          promise.reject(e)
+        } catch (e: Exception) {
+          promise.reject(PulseError("Android did not give access to that folder. Try again."))
+        }
+      }
     }
 
     /** Android's "Save to" screen (Downloads, Drive, a USB stick...). Resolves to a content URI, or null if cancelled. */
@@ -225,13 +327,6 @@ class PulseListenerModule : Module() {
       val backup = openBackup(uri, password)
       val (added, skipped) = db().importRows(backup.optJSONArray("notifications") ?: org.json.JSONArray())
       mapOf("added" to added, "skipped" to skipped)
-    }
-
-    Function("sendDigestNow") { Pulse.deliverDigest(context) }
-
-    Function("setQuietHours") { enabled: Boolean, start: Int, end: Int ->
-      Pulse.prefs(context).edit().putBoolean("quietEnabled", enabled).putInt("quietStart", start).putInt("quietEnd", end).apply()
-      Pulse.scheduleDigest(context)
     }
   }
 

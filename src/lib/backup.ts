@@ -1,16 +1,14 @@
 import * as Application from 'expo-application';
 import type { BackupInfo } from '../../modules/pulse-listener';
 import { backupFileName, mergeSettings, type BackupSettings } from './backupSettings';
-import { Listener, codesSetting, digestTimesSetting, ongoingSetting, quietHoursSetting, retentionSetting, rulesSetting, syncNative } from './settings';
+import { Listener, codesSetting, ongoingSetting, retentionSetting, rulesSetting, syncNative } from './settings';
 
 export function currentSettings(): BackupSettings {
   return {
     rules: rulesSetting.get(),
-    digestTimes: digestTimesSetting.get(),
     codes: codesSetting.get(),
     includeOngoing: ongoingSetting.get(),
     retentionDays: retentionSetting.get(),
-    quietHours: quietHoursSetting.get(),
   };
 }
 
@@ -49,11 +47,9 @@ export async function restore(uri: string, password: string | null, info: Backup
   }
   const { settings, rulesAdded } = mergeSettings(currentSettings(), raw);
   rulesSetting.set(settings.rules);
-  digestTimesSetting.set(settings.digestTimes);
   codesSetting.set(settings.codes);
   ongoingSetting.set(settings.includeOngoing);
   retentionSetting.set(settings.retentionDays);
-  quietHoursSetting.set(settings.quietHours);
   const syncError = syncNative();
   const { added, skipped } = await Listener.importBackupNotifications(uri, password);
   return { added, skipped, rulesAdded, syncError };

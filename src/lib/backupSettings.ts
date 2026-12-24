@@ -1,16 +1,17 @@
 import type { PulseRule, RuleAction } from './rules';
 
-/** The settings a backup carries. App lock stays per-phone because it depends on that phone's screen lock. */
+/**
+ * The settings a backup carries. App lock and folder access stay per-phone. Backups from before 2.0 also
+ * hold digest times and quiet hours: both features are gone, so they are ignored.
+ */
 export interface BackupSettings {
   rules: PulseRule[];
-  digestTimes: number[];
   codes: boolean;
   includeOngoing: boolean;
   retentionDays: number;
-  quietHours: { enabled: boolean; start: number; end: number };
 }
 
-const ACTIONS: RuleAction[] = ['mute', 'digest', 'alert'];
+const ACTIONS: RuleAction[] = ['mute', 'alert'];
 const RETENTION = [0, 3, 7, 14, 30, 60, 90, 180, 365];
 const minute = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < 24 * 60;
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim() !== '') : []);
@@ -19,7 +20,8 @@ function cleanRule(raw: unknown): PulseRule | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
   if (typeof r.id !== 'string' || !r.id || typeof r.name !== 'string' || !r.name.trim()) return null;
-  if (!ACTIONS.includes(r.action as RuleAction)) return null;
+  const action = (r.action === 'digest' ? 'mute' : r.action) as RuleAction;
+  if (!ACTIONS.includes(action)) return null;
   const apps = strings(r.apps);
   const keywords = strings(r.keywords);
   const from = strings(r.from);
@@ -27,7 +29,7 @@ function cleanRule(raw: unknown): PulseRule | null {
   if (apps.length === 0 && keywords.length === 0 && from.length === 0) return null;
   const h = r.hours && typeof r.hours === 'object' ? (r.hours as Record<string, unknown>) : null;
   const hours = h && minute(h.start) && minute(h.end) && h.start !== h.end ? { start: h.start as number, end: h.end as number } : null;
-  return { id: r.id, name: r.name, enabled: r.enabled !== false, apps, keywords, from, except, hours, action: r.action as RuleAction };
+  return { id: r.id, name: r.name, enabled: r.enabled !== false, apps, keywords, from, except, exact: r.exact === true, hours, action };
 }
 
 /**
@@ -40,19 +42,12 @@ export function mergeSettings(current: BackupSettings, raw: unknown): { settings
   const have = new Set(current.rules.map((r) => r.id));
   const incoming = (Array.isArray(b.rules) ? b.rules : []).map(cleanRule).filter((r): r is PulseRule => r !== null && !have.has(r.id));
   const unique = incoming.filter((r, i) => incoming.findIndex((x) => x.id === r.id) === i);
-  const valid = Array.isArray(b.digestTimes) ? [...new Set(b.digestTimes.filter(minute))].sort((x, y) => x - y).slice(0, 6) : null;
-  // An empty list is a real choice (no digests); a list with nothing usable in it is not.
-  const times = valid && (valid.length > 0 || (b.digestTimes as unknown[]).length === 0) ? valid : null;
-  const q = b.quietHours && typeof b.quietHours === 'object' ? (b.quietHours as Record<string, unknown>) : null;
-  const quietOk = q !== null && typeof q.enabled === 'boolean' && minute(q.start) && minute(q.end);
   return {
     settings: {
       rules: [...current.rules, ...unique],
-      digestTimes: times ?? current.digestTimes,
       codes: typeof b.codes === 'boolean' ? b.codes : current.codes,
       includeOngoing: typeof b.includeOngoing === 'boolean' ? b.includeOngoing : current.includeOngoing,
       retentionDays: typeof b.retentionDays === 'number' && RETENTION.includes(b.retentionDays) ? longerRetention(current.retentionDays, b.retentionDays) : current.retentionDays,
-      quietHours: quietOk ? { enabled: q.enabled as boolean, start: q.start as number, end: q.end as number } : current.quietHours,
     },
     rulesAdded: unique.length,
   };

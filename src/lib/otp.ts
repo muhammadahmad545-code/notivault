@@ -20,12 +20,6 @@ interface Candidate {
   end: number;
 }
 
-/** Hides a one-time code (also written "123-456" or "123 456") in text that leaves the phone. */
-export function hideCode(text: string, code: string | null): string {
-  if (!code) return text;
-  return text.replace(new RegExp(`(?<![0-9])${[...code].join('[- ]?')}(?![0-9])`, 'g'), '••••••');
-}
-
 export function extractCode(title: string, text: string): string | null {
   const body = text.replace(POSTAL, ' '.repeat(8));
   const triggers = [...body.matchAll(TRIGGER)].map((m) => (m.index ?? 0) + m[0].length / 2);

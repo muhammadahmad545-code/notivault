@@ -11,19 +11,21 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.Calendar
 
-/** Settings, rules, one-time-code detection, digests and Pulse's own notifications. */
+/** Settings, rules, one-time-code detection, reminders and Notivault's own notifications. */
 object Pulse {
   private const val PREFS = "pulse"
   const val CHANNEL_ALERTS = "pulse_alerts"
   const val CHANNEL_CODES = "pulse_codes"
-  const val CHANNEL_DIGEST = "pulse_digest"
-  private const val DIGEST_REQUEST = 7301
-  private const val DIGEST_NOTIFICATION = 7302
-  private const val DIGEST_REACH_MS = 48L * 60 * 60 * 1000
+  const val CHANNEL_DELETED = "pulse_deleted"
 
   @Volatile var listener: ((Map<String, Any?>) -> Unit)? = null
+  /** Told when something already saved changed: a message was deleted, a file was saved. */
+  @Volatile var changeListener: (() -> Unit)? = null
+
+  fun changed() {
+    changeListener?.invoke()
+  }
 
   fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -39,6 +41,8 @@ object Pulse {
     val except: List<String> = emptyList(),
     /** Minutes of the day the rule applies (start, end); null = all day. */
     val hours: Pair<Int, Int>? = null,
+    /** `from` is the full name of one chat, so quieting "Ali" leaves "Ali Khan" alone. */
+    val exact: Boolean = false,
   )
 
   private fun words(o: JSONObject, key: String): List<String> =
@@ -53,7 +57,7 @@ object Pulse {
       val apps = o.optJSONArray("apps")?.let { a -> (0 until a.length()).map { a.optString(it) }.toSet() } ?: emptySet()
       val h = o.optJSONObject("hours")
       val hours = if (h != null && h.has("start") && h.has("end")) h.optInt("start") to h.optInt("end") else null
-      out.add(Rule(o.optString("id"), o.optString("name", "Rule"), apps, words(o, "keywords"), o.optString("action", "mute"), words(o, "from"), words(o, "except"), hours))
+      out.add(Rule(o.optString("id"), o.optString("name", "Rule"), apps, words(o, "keywords"), o.optString("action", "mute"), words(o, "from"), words(o, "except"), hours, o.optBoolean("exact", false)))
     }
     return out
   }
@@ -62,11 +66,12 @@ object Pulse {
   fun match(rules: List<Rule>, pkg: String, title: String, text: String, at: Long = System.currentTimeMillis()): Rule? {
     val haystack = "$title\n$text".lowercase()
     val sender = title.lowercase()
+    val chat = Matching.conversationName(title).lowercase()
     val cal = java.util.Calendar.getInstance().apply { timeInMillis = at }
     val minute = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
     return rules.firstOrNull { rule ->
       (rule.apps.isEmpty() || pkg in rule.apps) &&
-        (rule.from.isEmpty() || rule.from.any { Matching.hasWord(sender, it) }) &&
+        (rule.from.isEmpty() || rule.from.any { if (rule.exact) chat == it else Matching.hasWord(sender, it) }) &&
         (rule.keywords.isEmpty() || rule.keywords.any { Matching.hasWord(haystack, it) }) &&
         rule.except.none { Matching.hasWord(haystack, it) } &&
         (rule.hours == null || inWindow(rule.hours.first, rule.hours.second, minute))
@@ -116,9 +121,35 @@ object Pulse {
     nm.createNotificationChannel(NotificationChannel(CHANNEL_CODES, "One-time codes", NotificationManager.IMPORTANCE_HIGH).apply {
       description = "Copy verification codes with one tap"
     })
-    nm.createNotificationChannel(NotificationChannel(CHANNEL_DIGEST, "Digests", NotificationManager.IMPORTANCE_DEFAULT).apply {
-      description = "Summaries of notifications held back by your rules"
+    nm.createNotificationChannel(NotificationChannel(CHANNEL_DELETED, "Deleted messages", NotificationManager.IMPORTANCE_LOW).apply {
+      description = "Tells you when someone deletes a message that Notivault kept"
     })
+    // Digests were removed in 2.0.
+    nm.deleteNotificationChannel("pulse_digest")
+  }
+
+  /** "Ali deleted a message". The message itself is only shown inside the app, behind the app lock. */
+  fun postDeleted(context: Context, row: Map<String, Any?>) {
+    if (!prefs(context).getBoolean("deletedAlerts", true) || !canNotify(context)) return
+    ensureChannels(context)
+    val id = (row["id"] as Double).toLong()
+    val chat = (row["chat"] ?: row["title"]) as String
+    val sender = row["sender"] as String?
+    val title = if (sender != null) "$sender deleted a message in $chat" else "$chat deleted a message"
+    val notification = NotificationCompat.Builder(context, CHANNEL_DELETED)
+      .setSmallIcon(context.applicationInfo.icon)
+      .setContentTitle(title)
+      .setContentText("Notivault kept it. Tap to see it.")
+      .setPriority(NotificationCompat.PRIORITY_LOW)
+      .setAutoCancel(true)
+      .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+      .apply { openApp(context, "n/$id", ("deleted:$id").hashCode())?.let { setContentIntent(it) } }
+      .build()
+    try {
+      NotificationManagerCompat.from(context).notify(("deleted:$id").hashCode(), notification)
+    } catch (e: SecurityException) {
+      // Ignore: the user turned notifications off.
+    }
   }
 
   private fun openApp(context: Context, route: String, request: Int): PendingIntent? {
@@ -188,111 +219,6 @@ object Pulse {
     } catch (e: SecurityException) {
       // Ignore: the user turned notifications off.
     }
-  }
-
-  // ---- digests ----------------------------------------------------------------------------------
-
-  /** True when quiet hours are on and the current local time is inside them (windows may cross midnight). */
-  fun inQuietHours(context: Context, now: Long = System.currentTimeMillis()): Boolean {
-    val prefs = prefs(context)
-    if (!prefs.getBoolean("quietEnabled", false)) return false
-    val start = prefs.getInt("quietStart", 22 * 60)
-    val end = prefs.getInt("quietEnd", 7 * 60)
-    if (start == end) return false
-    val cal = Calendar.getInstance().apply { timeInMillis = now }
-    val minute = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
-    return if (start < end) minute in start until end else minute >= start || minute < end
-  }
-
-  fun digestTimes(context: Context): List<Int> {
-    val array = try { JSONArray(prefs(context).getString("digestTimes", "[480,780,1200]")) } catch (e: Exception) { JSONArray() }
-    val times = (0 until array.length()).map { array.optInt(it) }.filter { it in 0 until 24 * 60 }.distinct().sorted()
-    // With no digest times, what quiet hours held back is still summarised once, when they end.
-    val prefs = prefs(context)
-    return if (times.isEmpty() && prefs.getBoolean("quietEnabled", false)) listOf(prefs.getInt("quietEnd", 7 * 60)) else times
-  }
-
-  fun scheduleDigest(context: Context) {
-    val alarms = context.getSystemService(AlarmManager::class.java)
-    val pending = PendingIntent.getBroadcast(context, DIGEST_REQUEST, Intent(context, DigestReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-    alarms.cancel(pending)
-    val times = digestTimes(context)
-    if (times.isEmpty()) return
-    val now = System.currentTimeMillis()
-    val next = (0..1).flatMap { dayOffset ->
-      times.map { minutes ->
-        Calendar.getInstance().apply {
-          timeInMillis = now
-          add(Calendar.DAY_OF_YEAR, dayOffset)
-          set(Calendar.HOUR_OF_DAY, minutes / 60)
-          set(Calendar.MINUTE, minutes % 60)
-          set(Calendar.SECOND, 0)
-          set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-      }
-    }.filter { it > now }.minOrNull() ?: return
-    if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pending)
-    else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pending)
-  }
-
-  /** True when a digest time passed since the last delivered digest (e.g. the phone was off). */
-  fun digestOverdue(context: Context): Boolean {
-    val last = prefs(context).getLong("lastDigestAt", 0)
-    if (last == 0L) return false
-    val now = System.currentTimeMillis()
-    return digestTimes(context).any { minutes ->
-      (0..1).any { back ->
-        val at = Calendar.getInstance().apply {
-          timeInMillis = now
-          add(Calendar.DAY_OF_YEAR, -back)
-          set(Calendar.HOUR_OF_DAY, minutes / 60)
-          set(Calendar.MINUTE, minutes % 60)
-          set(Calendar.SECOND, 0)
-          set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-        at in (last + 1)..now
-      }
-    }
-  }
-
-  /** Shows the digest. Returns how many notifications it covers (0 = nothing new), or -1 when Android blocks it. */
-  fun deliverDigest(context: Context): Int {
-    val prefs = prefs(context)
-    val now = System.currentTimeMillis()
-    // Never reach back more than two days, so history restored from a backup is not announced as new.
-    val since = maxOf(prefs.getLong("lastDigestAt", 0), now - DIGEST_REACH_MS)
-    val db = PulseDb.get(context)
-    val count = db.countState("digest", since)
-    val apps = db.appsInState("digest", since)
-    if (count == 0) {
-      prefs.edit().putLong("lastDigestAt", now).apply()
-      return 0
-    }
-    // Only mark the digest delivered once it can actually be shown; otherwise keep counting.
-    if (!canNotify(context)) return -1
-    prefs.edit().putLong("lastDigestAt", now).putLong("digestSince", since).apply()
-    ensureChannels(context)
-    val notification = NotificationCompat.Builder(context, CHANNEL_DIGEST)
-      .setSmallIcon(context.applicationInfo.icon)
-      .setContentTitle("Your digest")
-      .setContentText("$count notification${if (count == 1) "" else "s"} from $apps app${if (apps == 1) "" else "s"} held for later")
-      .setAutoCancel(true)
-      .apply { openApp(context, "digest", 7304)?.let { setContentIntent(it) } }
-      .build()
-    try {
-      NotificationManagerCompat.from(context).notify(DIGEST_NOTIFICATION, notification)
-    } catch (e: SecurityException) {
-      return -1
-    }
-    return count
-  }
-
-  /** Where the Digest screen starts: the last 24 hours, or further back when the newest digest covered more. */
-  fun digestSince(context: Context): Long {
-    val now = System.currentTimeMillis()
-    val day = now - 24L * 60 * 60 * 1000
-    val covered = prefs(context).getLong("digestSince", day)
-    return maxOf(minOf(day, covered), now - DIGEST_REACH_MS)
   }
 
   // ---- remind me later ---------------------------------------------------------------------------

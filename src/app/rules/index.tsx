@@ -44,8 +44,8 @@ export default function Rules() {
 
   return (
     <Screen aurora footer={<Button label="New rule" icon={Plus} size="lg" onPress={() => router.push({ pathname: '/rules/[id]', params: { id: 'new' } })} />}>
-      <Header title="Rules" subtitle="The first matching rule wins" onBack={() => router.back()} />
-      {templates.length > 0 ? <SectionTitle title="Start from a template" /> : null}
+      <Header title="Quiet and important" subtitle="Quiet noisy apps and chats, or always get an alert. The first matching rule wins." onBack={() => router.back()} />
+      {templates.length > 0 ? <SectionTitle title="Ideas" /> : null}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
         {templates.map((t) => (
           <Chip
@@ -64,7 +64,7 @@ export default function Rules() {
         <EmptyState
           icon={ListFilter}
           title="No rules yet"
-          message="Quiet noisy apps, hold shopping and social notifications for a digest, or turn messages with “urgent” into priority alerts."
+          message="To quiet one chat, open it and tap the bell. Make a rule here for whole apps or for words like “sale”."
         />
       ) : (
         rules.map((rule, i) => (

@@ -9,7 +9,6 @@ import android.os.Build
 import android.os.PersistableBundle
 import android.widget.Toast
 import androidx.core.app.NotificationManagerCompat
-import kotlin.concurrent.thread
 
 class CopyCodeReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
@@ -34,26 +33,10 @@ class CopyCodeReceiver : BroadcastReceiver() {
   }
 }
 
-class DigestReceiver : BroadcastReceiver() {
-  override fun onReceive(context: Context, intent: Intent) {
-    val pending = goAsync()
-    val app = context.applicationContext
-    thread {
-      // Book the next digest first, so one failed digest can never end the series.
-      runCatching { Pulse.scheduleDigest(app) }
-      runCatching { Pulse.deliverDigest(app) }
-      pending.finish()
-    }
-  }
-}
-
 class PulseBootReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     if (intent.action !in ACTIONS) return
     val app = context.applicationContext
-    // A digest time that passed while the phone was off is delivered now instead of being skipped.
-    if (Pulse.digestOverdue(app)) Pulse.deliverDigest(app)
-    Pulse.scheduleDigest(app)
     Pulse.rearmReminders(app)
   }
 

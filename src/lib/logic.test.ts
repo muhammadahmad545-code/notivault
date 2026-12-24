@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { extractCode, hideCode } from './otp';
-import { conversationName, hasWord, isWholeAppRule, matchRule, moveUp, parseKeywords, validateRule } from './rules';
+import { extractCode } from './otp';
+import { chatRule, conversationName, hasWord, matchRule, moveUp, parseKeywords, setChatRule, validateRule, withoutDigests } from './rules';
 import type { PulseRule } from './rules';
 
 test('finds codes in common verification messages', () => {
@@ -32,7 +32,7 @@ const rule = (over: Partial<PulseRule>): PulseRule => ({ id: 'r', name: 'R', ena
 test('rules match on app and keyword, first match wins', () => {
   const rules = [
     rule({ id: 'a', apps: ['com.whatsapp'], keywords: ['urgent'], action: 'alert' }),
-    rule({ id: 'b', apps: ['com.whatsapp'], action: 'digest' }),
+    rule({ id: 'b', apps: ['com.whatsapp'] }),
     rule({ id: 'c', keywords: ['sale', 'offer'], action: 'mute' }),
   ];
   assert.equal(matchRule(rules, 'com.whatsapp', 'Mom', 'URGENT call me')?.id, 'a');
@@ -82,17 +82,24 @@ test('the message count is not part of a chat name', () => {
   assert.equal(conversationName('Class (2019)'), 'Class (2019)');
 });
 
-test('a rule for one chat is not mistaken for the whole-app rule, and rules can be moved up', () => {
-  assert.equal(isWholeAppRule(rule({ apps: ['w'] }), 'w'), true);
-  assert.equal(isWholeAppRule(rule({ apps: ['w'], from: ['Family'] }), 'w'), false);
-  assert.equal(isWholeAppRule(rule({ apps: ['w'], hours: { start: 1, end: 2 } }), 'w'), false);
+test('rules can be moved up', () => {
   const list = [rule({ id: 'a' }), rule({ id: 'b' }), rule({ id: 'c' })];
   assert.deepEqual(moveUp(list, 'c').map((r) => r.id), ['a', 'c', 'b']);
   assert.deepEqual(moveUp(list, 'a').map((r) => r.id), ['a', 'b', 'c']);
 });
 
-test('codes are hidden in exported text, however they are spaced', () => {
-  assert.equal(hideCode('Your OTP is 482913. Ref 14829134', '482913'), 'Your OTP is ••••••. Ref 14829134');
-  assert.equal(hideCode('Your WhatsApp code: 123-456', '123456'), 'Your WhatsApp code: ••••••');
-  assert.equal(hideCode('No code here', null), 'No code here');
+test('quieting one chat with a tap leaves other chats alone, and can be undone', () => {
+  const quiet = setChatRule([rule({ id: 'old', apps: ['w'] })], 'new', 'w', 'Ali', 'mute');
+  assert.deepEqual(quiet.map((r) => r.id), ['new', 'old']);
+  assert.equal(matchRule(quiet, 'w', 'Ali (2 messages)', 'hi')?.id, 'new');
+  assert.equal(matchRule([quiet[0]], 'w', 'Ali Khan', 'hi'), null);
+  assert.equal(matchRule([quiet[0]], 'other', 'Ali', 'hi'), null);
+  assert.equal(chatRule(quiet, 'w', 'Ali')?.action, 'mute');
+  assert.deepEqual(setChatRule(quiet, 'x', 'w', 'Ali', null).map((r) => r.id), ['old']);
+  assert.equal(setChatRule(quiet, 'x', 'w', 'Ali', 'alert').length, 2);
+});
+
+test('digest rules from before 2.0 become quiet rules', () => {
+  const old = [rule({ id: 'd', action: 'digest' as never }), rule({ id: 'a', action: 'alert' })];
+  assert.deepEqual(withoutDigests(old).map((r) => r.action), ['mute', 'alert']);
 });

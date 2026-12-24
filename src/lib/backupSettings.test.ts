@@ -4,11 +4,9 @@ import { backupFileName, longerRetention, mergeSettings, type BackupSettings } f
 
 const fresh: BackupSettings = {
   rules: [],
-  digestTimes: [480, 780, 1200],
   codes: true,
   includeOngoing: false,
   retentionDays: 30,
-  quietHours: { enabled: false, start: 1320, end: 420 },
 };
 
 const rule = (id: string, name = 'Quiet sales') => ({ id, name, enabled: true, apps: [], keywords: ['sale'], action: 'mute' });
@@ -24,18 +22,23 @@ test('a new phone takes every setting from the backup', () => {
   });
   assert.equal(rulesAdded, 2);
   assert.deepEqual(settings.rules.map((r) => r.id), ['a', 'b']);
-  assert.deepEqual(settings.digestTimes, [540, 600]);
   assert.equal(settings.codes, false);
   assert.equal(settings.includeOngoing, true);
   assert.equal(settings.retentionDays, 90);
-  assert.deepEqual(settings.quietHours, { enabled: true, start: 1380, end: 360 });
 });
 
 test('importing twice does not duplicate rules, and rules already here are kept as they are', () => {
-  const here = { ...fresh, rules: [{ ...rule('a', 'My edited name'), action: 'digest' as const }] };
+  const here = { ...fresh, rules: [{ ...rule('a', 'My edited name'), action: 'alert' as const }] };
   const { settings, rulesAdded } = mergeSettings(here, { rules: [rule('a'), rule('a'), rule('c')] });
   assert.equal(rulesAdded, 1);
   assert.deepEqual(settings.rules.map((r) => `${r.id}:${r.name}`), ['a:My edited name', 'c:Quiet sales']);
+});
+
+test('a backup from before 2.0 restores: digest rules become quiet, old settings are ignored', () => {
+  const { settings, rulesAdded } = mergeSettings(fresh, { rules: [{ ...rule('d'), action: 'digest' }], digestTimes: [480], quietHours: { enabled: true, start: 1320, end: 420 } });
+  assert.equal(rulesAdded, 1);
+  assert.equal(settings.rules[0].action, 'mute');
+  assert.deepEqual(Object.keys(settings).sort(), Object.keys(fresh).sort());
 });
 
 test('malformed values in a backup are ignored', () => {

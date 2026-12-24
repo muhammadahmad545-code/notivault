@@ -1,5 +1,6 @@
-# Notivault end-to-end: grant notification access, post real notifications, and check capture,
-# code detection, search, and a quiet rule. Sourced by smoke.sh (helpers come from there).
+# Notivault end-to-end, everyday part: capture, codes, search, quiet rules, money, reminders, backup,
+# appearance and updates. Deleted messages and saved files are in e2e-messages.sh.
+# Sourced by smoke.sh (helpers come from there).
 
 adb shell cmd notification allow_listener dev.basalt.pulse/expo.modules.pulselistener.PulseListenerService
 sleep 5
@@ -9,6 +10,7 @@ sleep 6
 
 # Return to the inbox and check both arrived, with the code recognised.
 adb shell monkey -p dev.basalt.pulse -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 6
+tap_text "All"; sleep 3
 expect "HBL Bank" 20 "notification captured in the inbox"
 expect "Lunch at 2 tomorrow" 10 "second notification captured"
 expect "482913" 10 "one-time code detected on the notification"
@@ -26,14 +28,15 @@ tap_text "Clear search"; sleep 2
 
 # Add the "Quiet sales and offers" template, then post a sale: it must leave the shade.
 tap_text "Settings"; sleep 3
-tap_text "Rules"; sleep 3
+scroll_to "Quiet and important" >/dev/null
+tap_text "Quiet and important"; sleep 3
 expect "Quiet sales and offers" 10 "rules screen shows templates"
 tap_text "Quiet sales and offers"; sleep 3
 adb shell "cmd notification post -t 'Daraz' sale1 'Mega sale today: 50% off everything'" >/dev/null
 sleep 6
 if adb shell dumpsys notification --noredact | grep -q "Mega sale today"; then fail "quiet rule removes the sale from the shade"; else pass "quiet rule removes the sale from the shade"; fi
 adb shell input keyevent KEYCODE_BACK; sleep 2
-tap_text "Inbox"; sleep 4
+tap_text "All"; sleep 4
 expect "Mega sale today" 10 "quieted notification is still kept in Notivault"
 tap_text "Quieted"; sleep 4
 expect "Mega sale today" 10 "the Quieted filter shows it"
@@ -51,8 +54,8 @@ sleep 6
 # Start fresh so the tab bar is showing (earlier steps can leave a detail page open).
 adb shell am force-stop dev.basalt.pulse; sleep 1
 adb shell monkey -p dev.basalt.pulse -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 6
-tap_text "Insights"; sleep 3
-scroll_top
+tap_text "Settings"; sleep 3
+scroll_to "Money" >/dev/null
 tap_text "Money"; sleep 5
 expect "Rs 1,500" 15 "money screen totals what was spent"
 expect "Rs 2,000" 5 "money screen totals what was received"
@@ -80,7 +83,7 @@ if adb logcat -d | grep -q "FATAL EXCEPTION"; then fail "Copy-code tile runs wit
 # Paste into the search box: the code must be on the clipboard.
 adb shell am force-stop dev.basalt.pulse; sleep 1
 adb shell monkey -p dev.basalt.pulse -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 6
-tap_text "Inbox"; sleep 2; scroll_top
+tap_text "All"; sleep 2; scroll_top
 tap_text "Search every notification"; sleep 1
 adb shell input keyevent 279; sleep 3; dump
 if grep -oE '<node [^>]*EditText[^>]*>' /tmp/ui.xml | grep -q 'text="556677"'; then pass "the tile copied the newest code"; else fail "the tile copied the newest code"; shot fail-tile-copy; fi
@@ -103,7 +106,10 @@ expect "Bring the new ball" 5 "the second chat message of one update is kept"
 scroll_top
 expect "Ground two please" 5 "the next chat message is kept"
 scroll_top
-expect "3 in thread" 5 "each chat message is stored once"
+tap_text "Chats"; sleep 3; scroll_top
+tap_text "Cricket Club, Shell" || tap_text "Cricket Club"; sleep 4
+dump
+if [ "$(grep -o 'text="Match starts at four"' /tmp/ui.xml | wc -l)" = 1 ]; then pass "each chat message is stored once"; else fail "each chat message is stored once"; fi
 shot e2e-chat-messages
 
 # 1.7: quiet one conversation from its notification, and remind me at a time I pick.
@@ -111,7 +117,7 @@ adb shell "cmd notification post -t 'Promo Group' promo1 'Weekend deals inside'"
 sleep 5
 adb shell am force-stop dev.basalt.pulse; sleep 1
 adb shell monkey -p dev.basalt.pulse -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 6
-tap_text "Inbox"; sleep 3
+tap_text "All"; sleep 3
 scroll_top
 tap_text "Promo Group"; sleep 4
 expect "Remind me" 10 "the notification opens"
@@ -122,13 +128,10 @@ tap_text "In 1 hour"; sleep 3
 expect "Reminder set for" 10 "a reminder that is set is shown"
 tap_text "Cancel reminder"; sleep 2
 expect_not "Reminder set for" 2 "a reminder can be cancelled"
-scroll_to "Promo Group”" >/dev/null
-tap_text "Quiet “Promo Group”"; sleep 4
-expect "Sender or chat name" 10 "Quiet this conversation opens a rule for that sender"
-scroll_top
-dump; if grep -q "Quiet Promo Group" /tmp/ui.xml; then pass "the rule is named after the conversation"; else fail "the rule is named after the conversation"; fi
+scroll_to "Quiet “Promo Group”" >/dev/null
+tap_text "Quiet “Promo Group”"; sleep 3
+expect "Stop quieting “Promo Group”" 10 "one tap quiets a conversation"
 shot e2e-quiet-conversation
-tap_text "Save rule"; sleep 3
 adb shell "cmd notification post -t 'Promo Group' promo2 'Party starts at nine'" >/dev/null
 adb shell "cmd notification post -t 'Hamza' chat9 'Are you coming tonight?'" >/dev/null
 sleep 6
@@ -170,7 +173,7 @@ tap_alert "Cancel"; sleep 1
 scroll_to "Delete all history" >/dev/null
 tap_text "Delete all history"; sleep 2
 tap_alert "Delete all"; sleep 4
-tap_text "Inbox"; sleep 4
+tap_text "All"; sleep 4
 expect_not "HBL Bank" 3 "history wiped before the restore"
 
 tap_text "Settings"; sleep 3
@@ -194,7 +197,7 @@ tap_alert "Restore"; sleep 2
 expect "Restore finished" 15 "restore reports what it brought back"
 shot e2e-restore-done
 tap_alert "OK"; sleep 1
-tap_text "Inbox"; sleep 4
+tap_text "All"; sleep 4
 expect "HBL Bank" 15 "restored notifications are back in the inbox"
 expect "Lunch at 2 tomorrow" 10 "every restored notification is back"
 shot e2e-restored
@@ -264,7 +267,7 @@ expect "Apply" 5 "changes wait for Apply"
 tap_text "Apply"; sleep 2
 expect_not "Discard" 2 "Apply saves the draft"
 adb shell input keyevent KEYCODE_BACK; sleep 2
-tap_text "Inbox"; sleep 3
+tap_text "All"; sleep 3
 shot e2e-appearance-applied-inbox
 adb shell am force-stop dev.basalt.pulse; sleep 1
 adb shell monkey -p dev.basalt.pulse -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 6

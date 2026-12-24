@@ -116,10 +116,12 @@ echo "---- JS errors ----"
 head -80 "$OUT/errors.txt"
 
 # App-specific end-to-end checks.
-if [ -f scripts/e2e.sh ]; then
-  echo "---- end-to-end ----"
+# E2E names the part to run; the parts run on separate emulators at the same time.
+E2E="${E2E:-scripts/e2e.sh}"
+if [ -f "$E2E" ]; then
+  echo "---- end-to-end: $E2E ----"
   adb logcat -c
-  source scripts/e2e.sh
+  source "$E2E"
   adb logcat -d -v time > "$OUT/logcat-e2e.txt"
   grep -E "AndroidRuntime|FATAL" "$OUT/logcat-e2e.txt" | head -40 && grep -q "FATAL EXCEPTION" "$OUT/logcat-e2e.txt" && fail "the app crashed during end-to-end tests"
 fi

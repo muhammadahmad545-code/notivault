@@ -1,6 +1,6 @@
 import { inWindow } from './quiet';
 
-export type RuleAction = 'mute' | 'digest' | 'alert';
+export type RuleAction = 'mute' | 'alert';
 
 export interface PulseRule {
   id: string;
@@ -14,15 +14,16 @@ export interface PulseRule {
   from?: string[];
   /** The rule does not apply when the title or text contains any of these. */
   except?: string[];
+  /** `from` is the full name of one chat, so quieting "Ali" leaves "Ali Khan" alone. */
+  exact?: boolean;
   /** Only between these minutes of the day (may run past midnight). Absent = all day. */
   hours?: { start: number; end: number } | null;
   action: RuleAction;
 }
 
 export const ACTION_INFO: Record<RuleAction, { label: string; detail: string }> = {
-  mute: { label: 'Quiet', detail: 'Removed from the notification shade and kept in Notivault.' },
-  digest: { label: 'Hold for digest', detail: 'Removed from the shade and summarised at your digest times.' },
-  alert: { label: 'Priority alert', detail: 'Notivault repeats it as a high-priority alert, even when the app itself is quiet.' },
+  mute: { label: 'Quiet', detail: 'Taken out of your notifications, and still saved in Notivault.' },
+  alert: { label: 'Always alert me', detail: 'Notivault repeats it as a loud alert, even when the app itself is quiet.' },
 };
 
 /** 1 = a letter with upper and lower case, 2 = a digit, 0 = anything else (spaces, punctuation, Urdu, Arabic...). */
@@ -51,9 +52,27 @@ export function conversationName(title: string): string {
   return title.replace(/\s*\([0-9]+\s+(?:new\s+)?(?:messages?|msgs?)\)\s*(?::.*)?$/i, '').trim() || title;
 }
 
-/** True for a rule that covers one whole app: no sender, keyword, exception or hours to narrow it. */
-export function isWholeAppRule(rule: PulseRule, pkg: string): boolean {
-  return rule.apps.length === 1 && rule.apps[0] === pkg && rule.keywords.length === 0 && !rule.from?.length && !rule.except?.length && !rule.hours;
+/** The rule made with one tap for a whole chat, if there is one. */
+export function chatRule(rules: PulseRule[], pkg: string, chat: string): PulseRule | undefined {
+  const name = chat.trim().toLowerCase();
+  return rules.find(
+    (r) => r.enabled && r.apps.length === 1 && r.apps[0] === pkg && r.from?.length === 1 && r.from[0].trim().toLowerCase() === name && !r.keywords.length && !r.except?.length && !r.hours,
+  );
+}
+
+/** Quiets a chat (or always alerts for it) with one tap; null puts it back to normal. */
+export function setChatRule(rules: PulseRule[], id: string, pkg: string, chat: string, action: RuleAction | null): PulseRule[] {
+  const existing = chatRule(rules, pkg, chat);
+  const rest = rules.filter((r) => r !== existing);
+  if (!action) return rest;
+  const rule: PulseRule = { id: existing?.id ?? id, name: `${action === 'mute' ? 'Quiet' : 'Always alert for'} ${chat}`, enabled: true, apps: [pkg], keywords: [], from: [chat], exact: true, action };
+  // The first matching rule wins, so a rule for one chat goes above the general ones.
+  return [rule, ...rest];
+}
+
+/** Digests were removed in 2.0: a rule that held things for one now quiets them. */
+export function withoutDigests(rules: PulseRule[]): PulseRule[] {
+  return rules.map((r) => ((r.action as string) === 'digest' ? { ...r, action: 'mute' } : r));
 }
 
 /** The first matching rule wins, so one step up gives a rule more say. */
@@ -74,12 +93,13 @@ const words = (list: string[] | undefined) => (list ?? []).map((k) => k.trim().t
 export function matchRule(rules: PulseRule[], pkg: string, title: string, text: string, at: Date = new Date()): PulseRule | null {
   const haystack = `${title}\n${text}`.toLowerCase();
   const sender = title.toLowerCase();
+  const chat = conversationName(title).toLowerCase();
   const minute = at.getHours() * 60 + at.getMinutes();
   for (const rule of rules) {
     if (!rule.enabled) continue;
     const appOk = rule.apps.length === 0 || rule.apps.includes(pkg);
     const from = words(rule.from);
-    const fromOk = from.length === 0 || from.some((f) => hasWord(sender, f));
+    const fromOk = from.length === 0 || from.some((f) => (rule.exact ? chat === f : hasWord(sender, f)));
     const kw = words(rule.keywords);
     const wordOk = kw.length === 0 || kw.some((w) => hasWord(haystack, w));
     const excepted = words(rule.except).some((w) => hasWord(haystack, w));
@@ -104,5 +124,5 @@ export function validateRule(rule: PulseRule): string | null {
 export const TEMPLATES: Omit<PulseRule, 'id' | 'enabled'>[] = [
   { name: 'Urgent always gets through', apps: [], keywords: ['urgent', 'emergency', 'asap', 'call me'], action: 'alert' },
   { name: 'Quiet sales and offers', apps: [], keywords: ['sale', 'offer', '% off', 'discount', 'deal', 'coupon'], action: 'mute' },
-  { name: 'Digest social likes', apps: [], keywords: ['liked your', 'reacted to', 'started following', 'mentioned you'], action: 'digest' },
+  { name: 'Quiet social likes', apps: [], keywords: ['liked your', 'reacted to', 'started following'], action: 'mute' },
 ];

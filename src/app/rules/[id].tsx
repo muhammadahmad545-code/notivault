@@ -36,16 +36,18 @@ export default function RuleEditor() {
   const [exceptText, setExceptText] = useState((draft.except ?? []).join(', '));
   // Until the field is edited, keep the exact names: a chat called "Mom, Dad" is one name, not two.
   const initialFrom = useRef({ text: fromText, names: draft.from ?? [] });
+  // The rarely needed parts stay folded away unless this rule uses them.
+  const [more, setMore] = useState(!!(draft.except?.length || draft.hours || draft.from?.length));
   const [apps, setApps] = useState<AppSummary[]>([]);
   const [recent, setRecent] = useState<CapturedNotification[]>([]);
 
   useEffect(() => {
     Listener.apps().then(setApps).catch(() => {});
-    Listener.query(null, null, null, null, null, 300).then(setRecent).catch(() => {});
+    Listener.query(null, null, null, null, null, null, 300).then(setRecent).catch(() => {});
   }, []);
 
   const candidate = useMemo(
-    () => ({ ...draft, keywords: parseKeywords(keywordText), from: fromText === initialFrom.current.text ? initialFrom.current.names : parseKeywords(fromText), except: parseKeywords(exceptText), enabled: true }),
+    () => ({ ...draft, keywords: parseKeywords(keywordText), exact: draft.exact && fromText === initialFrom.current.text, from: fromText === initialFrom.current.text ? initialFrom.current.names : parseKeywords(fromText), except: parseKeywords(exceptText), enabled: true }),
     [draft, keywordText, fromText, exceptText],
   );
   // Preview: how many of the last 300 notifications this rule would have caught (at the time they arrived).
@@ -138,9 +140,11 @@ export default function RuleEditor() {
         ) : null}
       </View>
 
-      <SectionTitle title="Keywords" />
+      <SectionTitle title="Words" />
       <TextField value={keywordText} onChangeText={setKeywordText} placeholder="sale, offer, urgent" autoCapitalize="none" hint="Comma separated. Matches whole words in the title or text, ignoring case: “sale” finds “sales” but not “Saleem”. Leave empty to match everything from the chosen apps." />
 
+      {more ? (
+        <>
       <SectionTitle title="From" />
       <TextField
         value={fromText}
@@ -180,6 +184,11 @@ export default function RuleEditor() {
           </View>
         ) : null}
       </Card>
+
+        </>
+      ) : (
+        <Button label="More options" variant="ghost" onPress={() => setMore(true)} />
+      )}
 
       <Card>
         <Text variant="caption" color="textMuted">

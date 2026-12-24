@@ -3,6 +3,7 @@ package expo.modules.pulselistener
 import android.app.Notification
 import android.content.ComponentName
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
@@ -17,7 +18,11 @@ class PulseListenerService : NotificationListenerService() {
   private val labels = HashMap<String, String>()
   private var inserts = 0
 
-  private data class Message(val text: String, val at: Long)
+  /** Rows for what each chat notification showed last, to notice a message being taken out of it. */
+  private val lastShown = HashMap<String, List<Long>>()
+
+  /** `text` has the sender in front in groups; `body` is the message alone; `sent` is the chat app's own time (0 = none). */
+  private data class Message(val text: String, val at: Long, val sent: Long = 0, val body: String = text, val sender: String? = null, val image: Uri? = null, val mime: String? = null)
 
   /** `messages` is filled for chats only: every unread message the app is showing, oldest first. */
   private data class Content(val title: String, val text: String, val latest: String, val messages: List<Message> = emptyList())
@@ -42,13 +47,14 @@ class PulseListenerService : NotificationListenerService() {
       null
     }
     val newest = style?.messages?.lastOrNull()
-    if (style != null && newest?.text != null) {
+    if (style != null && newest != null && (newest.text != null || newest.dataUri != null)) {
       val sender = newest.person?.name?.toString()
       val group = style.isGroupConversation
       val messages = style.messages.mapNotNull { m ->
-        val body = m.text?.toString()?.trim().orEmpty()
-        val from = m.person?.name?.toString()
-        if (body.isEmpty()) null else Message(if (group && from != null) "$from: $body" else body, m.timestamp)
+        val image = m.dataUri?.takeIf { m.dataMimeType?.startsWith("image/") == true }
+        val body = m.text?.toString()?.trim().orEmpty().ifEmpty { if (image != null) "\uD83D\uDCF7 Photo" else "" }
+        val from = m.person?.name?.toString()?.takeIf { group }
+        if (body.isEmpty()) null else Message(if (from != null) "$from: $body" else body, m.timestamp, m.timestamp, body, from, image, m.dataMimeType)
       }
       val conversation = style.conversationTitle?.toString()
       val title = Matching.conversationName((conversation ?: extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: sender ?: "").trim())
@@ -91,14 +97,24 @@ class PulseListenerService : NotificationListenerService() {
     val app = appLabel(sbn.packageName)
     val db = PulseDb.get(this)
     // Judge a notification by when it was posted, not by when Android reconnected this listener: one that
-    // arrived before quiet hours must stay in the shade.
+    // arrived outside a rule's hours must stay in the shade.
     val postedAt = sbn.postTime
     val chat = content.messages
-    val fresh: List<Message> = if (chat.isEmpty()) listOf(Message(content.text, postedAt)) else {
-      val kept = db.recent(sbn.key)
-      Matching.unseen(kept.texts, chat.map { it.text }, chat.last().at > kept.lastAt).map { i ->
+    val kept = db.recent(sbn.key)
+    val shown = if (chat.isEmpty()) listOf(Messages.Shown(content.text, 0)) else chat.map { Messages.Shown(it.text, it.at) }
+    // Outside chats, only the "deleted" notice is telling: other notifications change their text all the time.
+    val changes = Messages.changes(kept.messages, shown).filter { chat.isNotEmpty() || it.deleted }
+    val deleted = changes.filter { it.deleted }.associateBy { it.index }
+    val edited = changes.filter { !it.deleted }.map { it.index }
+    changes.forEach { recordGone(db, it.kept.id, if (it.deleted) "deleted" else "edited") }
+
+    val fresh: List<Message> = if (chat.isEmpty()) (if (deleted.isEmpty()) listOf(Message(content.text, postedAt)) else emptyList()) else {
+      // A notice stands where the deleted message was, so put the original back before looking for new ones.
+      val texts = chat.mapIndexed { i, m -> deleted[i]?.kept?.text ?: m.text }
+      val repeat = chat.last().at.let { at -> at > kept.lastAt && kept.messages.none { it.at == at } }
+      (Matching.unseen(kept.messages.map { it.text }, texts, repeat) + edited).distinct().sorted().filter { it !in deleted }.map { i ->
         val at = if (i == chat.lastIndex || chat[i].at <= 0) postedAt else chat[i].at.coerceIn(minOf(kept.lastAt, postedAt), postedAt)
-        Message(chat[i].text, at)
+        chat[i].copy(at = at)
       }
     }
 
@@ -112,28 +128,36 @@ class PulseListenerService : NotificationListenerService() {
     val findCodes = prefs.getBoolean("codes", true)
     fun codeIn(text: String) = if (findCodes) Pulse.extractCode(content.title, text) else null
     val newestCode = codeIn(content.latest)
-    // Quiet hours hold everything for the digest, except priority-alert rules and verification codes.
-    val quiet = rule?.action != "alert" && newestCode == null && Pulse.inQuietHours(this, postedAt)
-    val state = when {
-      rule?.action == "mute" -> "muted"
-      rule?.action == "digest" || quiet -> "digest"
-      else -> "shown"
-    }
-    val ruleName = rule?.name ?: if (quiet) "Quiet hours" else null
+    // "digest" is what rules made before 2.0 may still say.
+    val state = if (rule?.action == "mute" || rule?.action == "digest") "muted" else "shown"
+    val ruleName = rule?.name
+    val chatName = if (chat.isNotEmpty() || n.category == Notification.CATEGORY_MESSAGE) Matching.conversationName(content.title).ifEmpty { null } else null
 
+    val carried = mutableSetOf<String>()
     val stored = fresh.mapNotNull { message ->
       val code = if (chat.isEmpty()) newestCode else codeIn(message.text)
-      val entry = PulseDb.Entry(sbn.key, sbn.packageName, app, content.title, message.text, n.category, message.at, state, ruleName, code)
-      db.insert(entry, checkRepost = chat.isEmpty()).takeIf { it >= 0 }?.let { it to code }
+      val kind = if (chatName != null) Messages.mediaKind(message.body) else null
+      val entry = PulseDb.Entry(
+        sbn.key, sbn.packageName, app, content.title, message.text, n.category, message.at, state, ruleName, code,
+        chatName, message.sender, message.sent, kind, if (kind != null) Messages.mediaSeconds(message.body) else null
+      )
+      val id = db.insert(entry, checkRepost = chat.isEmpty())
+      if (id < 0) return@mapNotNull null
+      // Android lets us read an attached photo only while the notification is showing, so copy it now.
+      if (message.image != null && !Messages.isViewOnce(message.body)) MediaVault.get(this).savePreview(id, sbn.packageName, message.image, message.mime ?: "image/jpeg")
+      if (kind != null) carried.add(kind)
+      id to code
     }
 
     // Rules apply even to an unchanged re-post, otherwise a quieted notification would reappear.
-    if (state == "muted" || state == "digest") {
+    if (state == "muted") {
       if (stored.isEmpty()) db.markQuieted(sbn.key, state, ruleName ?: "Notivault")
       cancelNotification(sbn.key)
       cancelOrphanSummary(sbn)
     }
+    if (chat.isNotEmpty()) noticeDropped(db, sbn.key, chat, changes)
     if (stored.isEmpty()) return
+    if (carried.isNotEmpty()) MediaVault.get(this).expect(sbn.packageName, carried)
     if (rule?.action == "alert") Pulse.postAlert(this, stored.last().first, sbn.key, app, content.title, urgent?.text ?: content.latest, rule.name)
     // A code found while catching up after a reconnect has usually expired: keep it, but do not announce it.
     val code = stored.mapNotNull { it.second }.lastOrNull()
@@ -147,9 +171,32 @@ class PulseListenerService : NotificationListenerService() {
     stored.forEach { Pulse.emit(db.byId(it.first)) }
   }
 
+  /** Some apps take a deleted message out of the notification without a word. */
+  private fun noticeDropped(db: PulseDb, key: String, chat: List<Message>, changes: List<Messages.Change>) {
+    val rows = db.recent(key).messages
+    val now = chat.flatMapIndexed { i, m ->
+      // A deleted or edited message still has its place in the list.
+      val original = changes.firstOrNull { it.index == i }
+      if (original?.deleted == true) return@flatMapIndexed listOf(original.kept.id)
+      val row = rows.lastOrNull { m.at > 0 && it.at == m.at && it.text == m.text } ?: rows.lastOrNull { it.text == m.text }
+      listOfNotNull(original?.kept?.id, row?.id)
+    }
+    val gone = Messages.dropped(lastShown[key].orEmpty(), now).toSet()
+    // One that was edited is already marked; its new wording took its place.
+    rows.filter { it.id in gone && !it.gone }.forEach { recordGone(db, it.id, "deleted") }
+    lastShown[key] = now
+  }
+
+  private fun recordGone(db: PulseDb, id: Long, how: String) {
+    if (!db.markGone(id, how, System.currentTimeMillis())) return
+    if (how == "deleted") db.byId(id)?.let { Pulse.postDeleted(this, it) }
+    Pulse.changed()
+  }
+
   private fun prune() {
     val days = Pulse.prefs(this).getInt("retentionDays", 30)
     if (days > 0) PulseDb.get(this).prune(System.currentTimeMillis() - days * 24L * 60 * 60 * 1000)
+    MediaVault.get(this).pruneSoon()
   }
 
   /** When every child of a group has been removed, the app's own summary would linger: remove it too. */
@@ -175,6 +222,7 @@ class PulseListenerService : NotificationListenerService() {
     val key = sbn.key
     worker.execute {
       try {
+        lastShown.remove(key)
         val reason = PulseDb.get(this).markRemoved(key, System.currentTimeMillis(), by)
         // A priority alert goes away with the notification it was raised for.
         if (reason != "pulse") Pulse.cancelAlert(this, key)
@@ -187,6 +235,7 @@ class PulseListenerService : NotificationListenerService() {
   /** Capture what was posted while the listener was disconnected. Duplicates are skipped by the store. */
   override fun onListenerConnected() {
     Pulse.prefs(this).edit().putLong("connectedAt", System.currentTimeMillis()).apply()
+    MediaVault.get(this).start()
     val active = try { activeNotifications } catch (e: Exception) { null } ?: return
     active.forEach { sbn -> worker.execute { runCatching { handle(sbn) } } }
     worker.execute { runCatching { prune() } }
