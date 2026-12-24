@@ -2,6 +2,27 @@
 
 The main changes in each version of Notivault, newest first. Signed APKs are on the [releases page](https://github.com/muhammadahmad545-code/notivault/releases).
 
+## 2.0
+
+Notivault now has one clear job: keep messages, voice notes and photos, also after they are deleted.
+
+- **Voice notes, photos, videos and documents from WhatsApp are saved** as soon as WhatsApp downloads them, and stay after the sender deletes them. Voice notes play inside the app. Connect WhatsApp's folder once in the new setup.
+- **Chats:** messages are grouped per person or group, like in the chat app.
+- **Deleted:** everything the sender deleted or edited, in one place, with the original words. An optional silent notification tells you when it happens, without showing the message.
+- **Files:** every saved file, by kind. Share it, star it or delete it.
+- **A short setup** explains the benefit, each permission and what cannot be saved.
+- **You decide the space:** a limit for saved files and one history setting for messages and files. Starred ones are kept.
+- **Fixed:** a message you had only read on another device was labelled as removed by the app. Only real deletions are marked now.
+- **Fixed:** quieting a chat called "Ali" could also quiet "Ali Khan".
+
+Removed, because few people would use them:
+
+- **Digests and quiet hours.** A rule that held notifications for a digest now simply quiets them. What a digest held before is still in your history.
+- **Insights** and the page per app. *All* still filters by app.
+- **CSV export of the history.** The backup file stays, and so does the Money export.
+
+Your history, rules and settings are kept when you update, and backups from older versions still restore. **Money** moved to Settings, under Extras.
+
 ## 1.7.1
 
 - **Rules match whole words:** "sale" still catches "Sale!" and "sales", but no longer quiets messages from Saleem, and a rule for "Ali" no longer catches Khalid. If you relied on part of a word, add the full word to the rule.
