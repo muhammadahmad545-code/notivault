@@ -7,7 +7,9 @@ mkdir -p "$OUT"
 adb wait-for-device
 # Let the emulator settle, and never let a "not responding" pop-up cover a picture.
 adb shell settings put global hide_error_dialogs 1
-adb shell cmd alarm set-timezone Asia/Karachi || true
+# Always early evening in the pictures, whenever this runs. (Etc/GMT-3 means three hours ahead.)
+AHEAD=$(( (19 - 10#$(date -u +%H) + 36) % 24 - 12 ))
+adb shell cmd alarm set-timezone "Etc/GMT$(printf '%+d' $(( -AHEAD )))" || true
 sleep 30
 adb install -r -g "$1"
 adb install -r -g "$2"
