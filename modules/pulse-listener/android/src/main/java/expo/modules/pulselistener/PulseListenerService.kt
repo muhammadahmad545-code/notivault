@@ -174,17 +174,17 @@ class PulseListenerService : NotificationListenerService() {
   /** Some apps take a deleted message out of the notification without a word. */
   private fun noticeDropped(db: PulseDb, key: String, chat: List<Message>, changes: List<Messages.Change>) {
     val rows = db.recent(key).messages
-    val now = chat.flatMapIndexed { i, m ->
-      // A deleted or edited message still has its place in the list.
+    // For each message on show: the one it was before, and the one it is now. Only an edit makes them differ.
+    val now = chat.mapIndexedNotNull { i, m ->
       val original = changes.firstOrNull { it.index == i }
-      if (original?.deleted == true) return@flatMapIndexed listOf(original.kept.id)
-      val row = rows.lastOrNull { m.at > 0 && it.at == m.at && it.text == m.text } ?: rows.lastOrNull { it.text == m.text }
-      listOfNotNull(original?.kept?.id, row?.id)
+      if (original?.deleted == true) return@mapIndexedNotNull original.kept.id to original.kept.id
+      val id = (rows.lastOrNull { m.at > 0 && it.at == m.at && it.text == m.text } ?: rows.lastOrNull { it.text == m.text })?.id ?: return@mapIndexedNotNull null
+      (original?.kept?.id ?: id) to id
     }
-    val gone = Messages.dropped(lastShown[key].orEmpty(), now).toSet()
+    val gone = Messages.dropped(lastShown[key].orEmpty(), now.map { it.first }).toSet()
     // One that was edited is already marked; its new wording took its place.
     rows.filter { it.id in gone && !it.gone }.forEach { recordGone(db, it.id, "deleted") }
-    lastShown[key] = now
+    lastShown[key] = now.map { it.second }
   }
 
   private fun recordGone(db: PulseDb, id: Long, how: String) {

@@ -49,6 +49,6 @@
     "prebuild": "expo prebuild --platform android --clean"
   },
   "private": true,
-  "description": "A searchable, rule-driven inbox for every notification on your phone.",
+  "description": "Keeps messages, voice notes and photos on your phone, also after they are deleted.",
   "license": "MIT"
 }

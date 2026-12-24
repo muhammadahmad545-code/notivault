@@ -129,7 +129,7 @@ class MediaVault private constructor(private val context: Context) {
       work()
     } catch (e: Exception) {
       // A folder that went away, or a phone out of space, must never stop notifications being saved.
-      android.util.Log.w("Notivault", "Saving media: ${e.javaClass.simpleName}")
+      android.util.Log.w("Notivault", "Saving media: ${e.javaClass.simpleName} at ${e.stackTrace.firstOrNull { "pulselistener" in it.className }}")
     }
   }
 
@@ -226,11 +226,13 @@ class MediaVault private constructor(private val context: Context) {
 
   private fun hasRoom(size: Long) = context.filesDir.usableSpace > size + KEEP_FREE
 
+  private fun tempFile() = File.createTempFile("copy", ".part", dir)
+
   /** Copies one file. False when WhatsApp was still writing it (or it vanished): the next look decides. */
   private fun save(w: Watch, f: Doc): Boolean {
     if (!hasRoom(f.size)) return true
     val uri = DocumentsContract.buildDocumentUriUsingTree(w.source.tree, f.id)
-    val temp = File.createTempFile("in", ".part", dir)
+    val temp = tempFile()
     try {
       val copied = context.contentResolver.openInputStream(uri)?.use { copy(it, temp, MAX_FILE) } ?: return false
       val now = runCatching { context.contentResolver.query(uri, COLUMNS, null, null, null)?.use { read(it).firstOrNull() } }.getOrNull()
@@ -249,7 +251,8 @@ class MediaVault private constructor(private val context: Context) {
   /** Chat apps can attach a photo to the notification itself. It is small, but it names its sender for certain. */
   fun savePreview(noteId: Long, pkg: String, uri: Uri, mime: String) {
     if (Messages.PHOTO !in kinds() || !hasRoom(MAX_PREVIEW)) return
-    val temp = File.createTempFile("in", ".part", dir)
+    // Runs while a notification is being saved, so nothing here may stop that.
+    val temp = try { tempFile() } catch (e: Exception) { return }
     try {
       val copied = context.contentResolver.openInputStream(uri)?.use { copy(it, temp, MAX_PREVIEW) } ?: return
       if (copied > 0) store(temp, PulseDb.NewMedia("n:$noteId", "", pkg, Messages.PHOTO, "Photo", mime, copied, null, System.currentTimeMillis(), noteId, true))
