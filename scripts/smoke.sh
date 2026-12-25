@@ -56,8 +56,38 @@ wait_contains() {
 }
 # Scroll down until the text is on screen (lists longer than the screen).
 scroll_to() {
-  for i in $(seq 1 8); do has_text "$1" && return 0; adb shell input swipe 160 520 160 220 300; sleep 1; done
+  for i in $(seq 1 8); do has_text "$1" && { clear_of_tabs "$1"; return 0; }; adb shell input swipe 160 520 160 220 300; sleep 1; done
   has_text "$1"
+}
+# The tab bar covers the bottom of the screen: a tap on something behind it would change tabs instead.
+clear_of_tabs() {
+  local y
+  y=$(python3 - "$1" <<'PY'
+import re, sys
+for n in re.findall(r'<node [^>]*>', open('/tmp/ui.xml', encoding='utf-8', errors='ignore').read()):
+    t = re.search(r' text="([^"]*)"', n); b = re.search(r'bounds="\[\d+,(\d+)\]\[\d+,(\d+)\]"', n)
+    if t and b and sys.argv[1] in t.group(1): print((int(b.group(1)) + int(b.group(2))) // 2); break
+PY
+)
+  [ -n "$y" ] && [ "$y" -gt 530 ] && { adb shell input swipe 160 460 160 300 400; sleep 1; }
+  return 0
+}
+# A crash is a failure, also when the app could be opened again afterwards.
+check_crash() {
+  local log; log=$(adb logcat -b crash -d -v time | grep -A25 "FATAL EXCEPTION" | grep -A25 -B1 "$PKG")
+  [ -z "$log" ] && return 0
+  echo "$log" | head -40; fail "the app crashed ($1)"; adb logcat -b crash -c
+}
+in_front() { adb shell dumpsys window | grep mCurrentFocus | grep -q "$PKG/"; }
+# Close the app and open it again. A busy emulator can drop a launch, so make sure it is really showing.
+fresh_app() {
+  adb shell am force-stop "$PKG"; sleep 1
+  for i in 1 2 3; do
+    adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 6
+    in_front && return 0
+    check_crash "while opening"; echo "the app is not in front after launch $i:"; adb shell dumpsys window | grep mCurrentFocus
+  done
+  fail "the app opens"
 }
 # Scroll back to the top of the current screen.
 scroll_top() { for i in 1 2 3 4; do adb shell input swipe 160 200 160 600 200; done; sleep 1; }
@@ -122,6 +152,7 @@ if [ -f "$E2E" ]; then
   echo "---- end-to-end: $E2E ----"
   adb logcat -c
   source "$E2E"
+  check_crash "during the end-to-end tests"
   adb logcat -d -v time > "$OUT/logcat-e2e.txt"
   grep -E "AndroidRuntime|FATAL" "$OUT/logcat-e2e.txt" | head -40 && grep -q "FATAL EXCEPTION" "$OUT/logcat-e2e.txt" && fail "the app crashed during end-to-end tests"
 fi

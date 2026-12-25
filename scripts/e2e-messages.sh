@@ -7,7 +7,7 @@ source scripts/chat.sh
 LISTENER=$PKG/expo.modules.pulselistener.PulseListenerService
 ROOT=/sdcard/Android/media/com.whatsapp/WhatsApp/Media
 VOICE="WhatsApp Voice Notes/$(adb shell date +%Y%V | tr -d '\r')"
-open_app() { adb shell am force-stop $PKG; sleep 1; adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 6; }
+open_app() { fresh_app; }
 tap_alert() { tap_text "$1" || tap_text "$(echo "$1" | tr '[:lower:]' '[:upper:]')"; }
 has_desc() { dump; grep -q "content-desc=\"[^\"]*$1" /tmp/ui.xml; }
 expect_desc() { for i in $(seq 1 "${2:-6}"); do has_desc "$1" && { pass "$3"; return 0; }; sleep 2; done; fail "$3 (did not find '$1')"; shot "fail-$(echo "$3" | tr -c 'a-zA-Z0-9' '-' | cut -c1-40)"; return 1; }

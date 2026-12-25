@@ -52,8 +52,7 @@ adb shell "cmd notification post -t 'Meezan Bank' bank1 'PKR 1,500.00 debited fr
 adb shell "cmd notification post -t 'Easypaisa' bank2 'You have received Rs 2,000 from Sara Khan in your Easypaisa account.'" >/dev/null
 sleep 6
 # Start fresh so the tab bar is showing (earlier steps can leave a detail page open).
-adb shell am force-stop dev.basalt.pulse; sleep 1
-adb shell monkey -p dev.basalt.pulse -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 6
+fresh_app
 tap_text "Settings"; sleep 3
 scroll_to "Money" >/dev/null
 tap_text "Money"; sleep 5
@@ -73,7 +72,8 @@ TILE=dev.basalt.pulse/expo.modules.pulselistener.CodeTileService
 adb shell "cmd notification post -t 'Bank' otp2 'Your verification code is 556677'" >/dev/null
 sleep 4
 adb shell cmd statusbar add-tile $TILE >/dev/null 2>&1; sleep 3
-adb logcat -c
+check_crash "before the tile"
+adb logcat -d -v time > "$OUT/logcat-e2e-first.txt"; adb logcat -c
 # Android ignores taps on a tile it has not loaded yet, and it loads one when the panel opens, so open
 # the panel first, as a person would.
 adb shell cmd statusbar expand-settings >/dev/null 2>&1; sleep 4
@@ -81,8 +81,7 @@ adb shell cmd statusbar click-tile $TILE >/dev/null 2>&1; sleep 3
 adb shell cmd statusbar collapse >/dev/null 2>&1; sleep 1
 if adb logcat -d | grep -q "FATAL EXCEPTION"; then fail "Copy-code tile runs without crashing"; else pass "Copy-code tile runs without crashing"; fi
 # Paste into the search box: the code must be on the clipboard.
-adb shell am force-stop dev.basalt.pulse; sleep 1
-adb shell monkey -p dev.basalt.pulse -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 6
+fresh_app
 tap_text "All"; sleep 2; scroll_top
 tap_text "Search every notification"; sleep 1
 adb shell input keyevent 279; sleep 3; dump
@@ -115,8 +114,7 @@ shot e2e-chat-messages
 # 1.7: quiet one conversation from its notification, and remind me at a time I pick.
 adb shell "cmd notification post -t 'Promo Group' promo1 'Weekend deals inside'" >/dev/null
 sleep 5
-adb shell am force-stop dev.basalt.pulse; sleep 1
-adb shell monkey -p dev.basalt.pulse -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 6
+fresh_app
 tap_text "All"; sleep 3
 scroll_top
 tap_text "Promo Group"; sleep 4
@@ -143,8 +141,7 @@ adb shell input keyevent KEYCODE_BACK; sleep 1
 # history, then restore it from the file picker (wrong password first) and check it all came back.
 tap_alert() { tap_text "$1" || tap_text "$(echo "$1" | tr '[:lower:]' '[:upper:]')"; }
 adb shell "find /sdcard/Download -name 'notivault-backup-*' -delete" >/dev/null 2>&1
-adb shell am force-stop dev.basalt.pulse; sleep 1
-adb shell monkey -p dev.basalt.pulse -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 6
+fresh_app
 tap_text "Settings"; sleep 3
 scroll_to "Back up to a file" >/dev/null
 tap_text "Back up to a file"; sleep 2
@@ -250,8 +247,7 @@ is_selected_desc() {
   done
   return 1
 }
-adb shell am force-stop dev.basalt.pulse; sleep 1
-adb shell monkey -p dev.basalt.pulse -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 6
+fresh_app
 tap_text "Settings"; sleep 3
 tap_desc "Appearance" || { scroll_to "Appearance" >/dev/null; tap_text "Appearance"; }
 sleep 3
@@ -269,8 +265,7 @@ expect_not "Discard" 2 "Apply saves the draft"
 adb shell input keyevent KEYCODE_BACK; sleep 2
 tap_text "All"; sleep 3
 shot e2e-appearance-applied-inbox
-adb shell am force-stop dev.basalt.pulse; sleep 1
-adb shell monkey -p dev.basalt.pulse -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 6
+fresh_app
 tap_text "Settings"; sleep 3
 tap_desc "Appearance" || { scroll_to "Appearance" >/dev/null; tap_text "Appearance"; }
 sleep 3
@@ -301,14 +296,23 @@ shot e2e-updates-row
 dump; if grep -qi "github" /tmp/ui.xml; then fail "Settings does not mention GitHub"; else pass "Settings does not mention GitHub"; fi
 # GitHub's API sometimes rate-limits the shared CI address; wait and check again.
 for i in 1 2 3; do
-  wait_contains "is available" 10 && break
-  if [ "$i" -lt 3 ] && has_text "Update problem"; then tap_text "Dismiss"; sleep 20; tap_desc "Check" >/dev/null || tap_text "Check"; sleep 5; fi
+  wait_contains "is available" 4 && break
+  # The message can be below the visible part of the screen.
+  if [ "$i" -lt 3 ] && scroll_to "Update problem"; then
+    tap_text "Dismiss"; sleep 15; scroll_top; scroll_to "Check for updates" >/dev/null
+    tap_desc "Check" >/dev/null || tap_text "Check"; sleep 12
+  fi
 done
 # Only GitHub's exact rate-limit answer skips the download; any other update problem still fails.
 if ! has_text "is available" && has_text "The update server is busy right now"; then
   shot e2e-update-rate-limited
   echo "::warning title=Update test skipped::GitHub rate-limited this runner, so the update download was not tested in this run."
   echo "E2E SKIP: update download (GitHub rate-limited this runner)"
+elif ! has_text "is available" && scroll_to "No internet connection" && ! adb shell curl -sS -m 20 -o /dev/null https://api.github.com/ && adb shell curl --version >/dev/null 2>&1; then
+  # Asked without the app, the phone gets no answer from GitHub either.
+  shot e2e-update-unreachable
+  echo "::warning title=Update test skipped::This emulator cannot reach GitHub, so the update download was not tested in this run."
+  echo "E2E SKIP: update download (the emulator cannot reach GitHub)"
 else
   expect "is available" 30 "Check finds the update (test mode)"
   shot e2e-update-available
