@@ -4,8 +4,12 @@
   <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
   <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
 
-  <!-- Only to know whether WhatsApp is on this phone, for the setup screen. -->
+  <!-- The apps on this phone, to choose which ones are saved and to open them. The list never leaves the phone. -->
   <queries>
+    <intent>
+      <action android:name="android.intent.action.MAIN" />
+      <category android:name="android.intent.category.LAUNCHER" />
+    </intent>
     <package android:name="com.whatsapp" />
     <package android:name="com.whatsapp.w4b" />
   </queries>

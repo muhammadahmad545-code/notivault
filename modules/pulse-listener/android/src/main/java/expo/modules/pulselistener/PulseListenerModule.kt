@@ -125,6 +125,24 @@ class PulseListenerModule : Module() {
 
     AsyncFunction("chats") { db().chats() }
 
+    AsyncFunction("hints") { db().hints() }
+
+    AsyncFunction("clearHints") { db().deleteHints(Long.MAX_VALUE) }
+
+    /** Opens the app a notification came from, at the right place when Android still knows it. */
+    AsyncFunction("openSource") { id: Double ->
+      val row = db().byId(id.toLong()) ?: throw PulseError("This notification no longer exists.")
+      Pulse.openSource(context, row["key"] as String, row["package"] as String)
+    }
+
+    // ---- which apps to save ----
+
+    Function("setSavedApps") { json: String -> Pulse.prefs(context).edit().putString("savedApps", json).apply() }
+
+    AsyncFunction("installedApps") { Apps.installed(context) }
+
+    AsyncFunction("appIcon") { pkg: String -> Apps.icon(context, pkg) }
+
     AsyncFunction("deleteChat") { pkg: String, chat: String ->
       db().chatIds(pkg, chat).forEach { id ->
         if (Pulse.reminderAt(context, id) != null) Pulse.cancelReminder(context, id)
@@ -145,7 +163,7 @@ class PulseListenerModule : Module() {
       mapOf(
         "folders" to listOf(MediaVault.WHATSAPP to "WhatsApp", MediaVault.BUSINESS to "WhatsApp Business").map { (pkg, label) ->
           mapOf("package" to pkg, "label" to label, "installed" to vault.installed(pkg), "connected" to (pkg in connected))
-        },
+        } + vault.sources().filter { it.label != null }.map { mapOf("package" to it.pkg, "label" to it.label, "installed" to true, "connected" to true) },
         "bytes" to db().mediaBytes().toDouble(),
         "count" to db().mediaCount()
       )
@@ -159,6 +177,13 @@ class PulseListenerModule : Module() {
         if (MediaVault.get(context).connect(uri) == null) throw CodedException("ERR_WRONG_FOLDER", "That is not WhatsApp's Media folder. Try again and pick the folder called Media.", null)
         true
       }
+    }
+
+    /** Any other folder an app saves its files in, such as Pictures/Telegram. Resolves to its name, or null when cancelled. */
+    AsyncFunction("addFolder") { promise: Promise ->
+      val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+      if (Build.VERSION.SDK_INT >= 26) intent.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, MediaVault.PICTURES)
+      pick(intent, promise) { uri -> MediaVault.get(context).connectAny(uri) }
     }
 
     AsyncFunction("disconnectFolder") { pkg: String -> MediaVault.get(context).disconnect(pkg) }

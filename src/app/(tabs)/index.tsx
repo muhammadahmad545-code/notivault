@@ -6,7 +6,8 @@ import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, FlatList, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { ChatSummary } from '../../../modules/pulse-listener';
-import { AppAvatar } from '../../components/NotificationRow';
+import { AppAvatar } from '../../components/AppAvatar';
+import { AppIcon } from '../../components/AppIcon';
 import { SetupCard } from '../../components/SetupCard';
 import { Listener, UPDATE_SOURCE } from '../../lib/settings';
 import { useLive } from '../../lib/useLive';
@@ -35,6 +36,7 @@ function ChatRow({ chat, onPress }: { chat: ChatSummary; onPress: () => void }) 
           {chat.text}
         </Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+          <AppIcon name={chat.app} pkg={chat.package} size={16} />
           <Text variant="caption" color="textFaint">
             {chat.app}
           </Text>
@@ -64,7 +66,7 @@ export default function Chats() {
         keyExtractor={(c) => `${c.package}|${c.chat}`}
         ListHeaderComponent={
           <View style={{ paddingTop: insets.top + spacing.lg, paddingHorizontal: spacing.lg, gap: spacing.lg, paddingBottom: spacing.sm }}>
-            <Hero title="Notivault" subtitle="Your messages, kept even if they are deleted." right={<IconButton icon={Search} label="Search" onPress={() => router.navigate('/all')} />} />
+            <Hero title="Notivault" subtitle="Messages from any app, kept even if they are deleted." right={<IconButton icon={Search} label="Search" onPress={() => router.navigate('/all')} />} />
             <UpdateCard updater={updater} />
             <SetupCard />
           </View>
@@ -74,7 +76,7 @@ export default function Chats() {
           chats === null ? (
             <ActivityIndicator color={colors.accent} style={{ marginTop: spacing.xxl }} />
           ) : (
-            <EmptyState icon={MessageCircle} title="No chats yet" message="New messages from WhatsApp, SMS and other chat apps appear here as they arrive. Messages from before today’s setup cannot be brought back." />
+            <EmptyState icon={MessageCircle} title="No chats yet" message="New messages from your chat apps and SMS appear here as they arrive. Email, work and other apps are under All." />
           )
         }
         contentContainerStyle={{ paddingBottom: insets.bottom + TAB_BAR_SPACE }}

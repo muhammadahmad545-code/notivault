@@ -25,12 +25,15 @@ open_app
 tap_text "Settings"; sleep 3
 for i in $(seq 1 14); do has_text "Show the setup again" && break; adb shell input swipe 160 500 160 150 300; sleep 1; done
 tap_text "Show the setup again"; sleep 3
-expect "See messages after they are deleted" 10 "the setup opens with the benefit"
+expect "Read it, even after it is gone" 10 "the setup opens with the benefit"
 shot msg-setup-1
+tap_text "Next"; sleep 3
+expect "Choose your apps" 10 "the setup asks which apps to save"
+shot msg-setup-2
 tap_text "Next"; sleep 2
 expect "Messages are being saved" 10 "the setup sees that notification access is on"
-tap_text "Next"; sleep 2
-expect "Save voice notes and photos" 10 "the setup explains the folder"
+tap_text "Next"; sleep 2; tap_text "Next"; sleep 2
+expect "Voice notes and photos" 10 "the setup explains the folder"
 reach "Connect WhatsApp"; shot msg-setup-3
 tap_text "Connect WhatsApp"; sleep 6
 shot msg-folder-screen
@@ -39,7 +42,7 @@ shot msg-folder-allow
 tap_alert "Allow"; sleep 5
 expect "WhatsApp is connected" 15 "Android's folder screen connects WhatsApp's media folder"
 shot msg-setup-connected
-tap_text "Next"; sleep 2; tap_text "Next"; sleep 2
+tap_text "Next"; sleep 2
 expect "What it cannot do" 5 "the setup says what cannot be saved"
 tap_text "Start"; sleep 3
 expect "Chats" 10 "the setup ends on the chats"
@@ -86,7 +89,7 @@ expect "I got the job" 5 "the deleted group message can be read"
 scroll_top
 expect "Lend me five thousand" 5 "a message taken out without a notice is found"
 scroll_top
-expect "Gone from WhatsApp. Sender not known" 5 "a deleted voice note nobody announced is found"
+expect "No longer in its folder. Sender not known" 5 "a deleted voice note nobody announced is found"
 scroll_top
 expect "Before it was edited" 5 "an edited message keeps its first wording"
 expect_not "What was that?" 1 "messages that were not deleted are not listed"
@@ -182,7 +185,7 @@ if curl -sfL --retry 3 -o /tmp/old.apk "$OLD"; then
   expect "Saved by the old version" 10 "1.7.1 saved a message"
   if adb install -r -g "$APK" | grep -q Success; then
     sleep 3; open_app
-    expect "See messages after they are deleted" 15 "the update shows the new setup once"
+    expect "Read it, even after it is gone" 15 "the update shows the new setup once"
     reach "New in this version" && pass "it says what changed" || fail "it says what changed"
     shot msg-updated
     tap_text "Skip"; sleep 4

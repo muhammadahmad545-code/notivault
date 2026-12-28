@@ -41,6 +41,8 @@ public class Sender extends BroadcastReceiver {
         }
       } else if (o.has("delete")) {
         new File(media, o.getString("delete")).delete();
+      } else if (o.has("plain")) {
+        plain(context, o);
       } else {
         show(context, o);
       }
@@ -49,6 +51,20 @@ public class Sender extends BroadcastReceiver {
       android.util.Log.e("FakeChat", "failed", e);
       setResultCode(2);
     }
+  }
+
+  /** An ordinary notification, as from an app that is not a chat. Tapping it opens the phone's date settings. */
+  private void plain(Context context, JSONObject o) {
+    NotificationManager nm = context.getSystemService(NotificationManager.class);
+    nm.createNotificationChannel(new NotificationChannel("m", "Messages", NotificationManager.IMPORTANCE_DEFAULT));
+    Intent date = new Intent(android.provider.Settings.ACTION_DATE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    Notification.Builder n = new Notification.Builder(context, "m")
+        .setSmallIcon(android.R.drawable.stat_notify_chat)
+        .setContentTitle(o.optString("title"))
+        .setContentText(o.optString("plain"))
+        .setContentIntent(android.app.PendingIntent.getActivity(context, 1, date, android.app.PendingIntent.FLAG_IMMUTABLE));
+    if (o.has("big")) n.setStyle(new Notification.BigTextStyle().bigText(o.optString("big")));
+    nm.notify(("plain" + o.optString("plain")).hashCode(), n.build());
   }
 
   private void show(Context context, JSONObject o) throws Exception {

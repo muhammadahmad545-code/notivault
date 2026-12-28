@@ -1,5 +1,6 @@
 import { createSetting } from '@basalt/core';
 import Listener from '../../modules/pulse-listener';
+import { ALL_APPS, type SavedApps } from './savedApps';
 import { withoutDigests, type PulseRule } from './rules';
 
 export const rulesSetting = createSetting<PulseRule[]>('pulse.rules', []);
@@ -12,6 +13,8 @@ export const onboardedSetting = createSetting<boolean>('pulse.onboarded', false)
 export const setupSetting = createSetting<boolean>('pulse.setup2', false);
 export const folderCardSetting = createSetting<boolean>('pulse.folderCard', true);
 export const deletedAlertsSetting = createSetting<boolean>('pulse.deletedAlerts', true);
+
+export const savedAppsSetting = createSetting<SavedApps>('pulse.savedApps', ALL_APPS);
 
 export type SavedKind = 'voice' | 'photo' | 'video' | 'document';
 export const mediaKindsSetting = createSetting<SavedKind[]>('pulse.mediaKinds', ['voice', 'photo', 'video', 'document']);
@@ -30,6 +33,7 @@ export function syncNative(): string | null {
     Listener.setRules(JSON.stringify(current));
     Listener.setOptions(codesSetting.get(), ongoingSetting.get(), retentionSetting.get()).catch(() => {});
     Listener.setMediaOptions(mediaKindsSetting.get().join(','), mediaLimitSetting.get());
+    Listener.setSavedApps(JSON.stringify(savedAppsSetting.get()));
     Listener.setDeletedAlerts(deletedAlertsSetting.get());
     return null;
   } catch (error) {

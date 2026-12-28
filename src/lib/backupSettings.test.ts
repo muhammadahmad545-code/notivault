@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { ALL_APPS } from './savedApps';
 import { backupFileName, longerRetention, mergeSettings, type BackupSettings } from './backupSettings';
 
 const fresh: BackupSettings = {
@@ -7,6 +8,7 @@ const fresh: BackupSettings = {
   codes: true,
   includeOngoing: false,
   retentionDays: 30,
+  savedApps: ALL_APPS,
 };
 
 const rule = (id: string, name = 'Quiet sales') => ({ id, name, enabled: true, apps: [], keywords: ['sale'], action: 'mute' });
@@ -16,6 +18,7 @@ test('a new phone takes every setting from the backup', () => {
     rules: [rule('a'), rule('b', 'Bank alerts')],
     digestTimes: [600, 540],
     codes: false,
+    savedApps: { mode: 'chosen', off: [], chosen: ['com.whatsapp'] },
     includeOngoing: true,
     retentionDays: 90,
     quietHours: { enabled: true, start: 1380, end: 360 },
@@ -25,6 +28,7 @@ test('a new phone takes every setting from the backup', () => {
   assert.equal(settings.codes, false);
   assert.equal(settings.includeOngoing, true);
   assert.equal(settings.retentionDays, 90);
+  assert.deepEqual(settings.savedApps.chosen, ['com.whatsapp']);
 });
 
 test('importing twice does not duplicate rules, and rules already here are kept as they are', () => {

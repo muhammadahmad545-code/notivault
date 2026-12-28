@@ -2,6 +2,7 @@ import { Button, Card, Pressable, Screen, Text, toMessage, useTheme, useToast } 
 import CircleCheck from 'lucide-react-native/icons/circle-check';
 import React, { useEffect, useState } from 'react';
 import { BackHandler, View } from 'react-native';
+import { AppPicker } from './AppPicker';
 import { LimitList } from '../app/limits';
 import { CANNOT } from '../lib/limits';
 import { Listener, onboardedSetting, setupSetting } from '../lib/settings';
@@ -9,7 +10,7 @@ import { useConnect } from '../lib/useConnect';
 import { useMediaStatus } from '../lib/useLive';
 import { requestNotifications, useSetup } from '../lib/useSetup';
 
-const STEPS = 5;
+const STEPS = 6;
 
 function Done({ text }: { text: string }) {
   const { colors, spacing } = useTheme();
@@ -21,16 +22,28 @@ function Done({ text }: { text: string }) {
   );
 }
 
+function Example({ where, text }: { where: string; text: string }) {
+  const { colors, spacing, radius } = useTheme();
+  return (
+    <View style={{ backgroundColor: colors.accentSoft, borderColor: colors.accent, borderWidth: 1, borderRadius: radius.lg, padding: spacing.md, gap: 4 }}>
+      <Text variant="caption" color="accent">
+        {where}
+      </Text>
+      <Text>{text}</Text>
+    </View>
+  );
+}
+
 /** First run: what you get, then one permission at a time with the reason for it. Every step can be skipped. */
 export function Setup() {
-  const { colors, spacing, radius } = useTheme();
+  const { colors, spacing } = useTheme();
   const toast = useToast();
   // Someone updating from 1.x has seen an introduction before, for what was a different app.
   const [updating] = useState(() => onboardedSetting.get());
   const [step, setStep] = useState(0);
   const [setup, reloadSetup] = useSetup();
   const [media, reloadMedia] = useMediaStatus();
-  const { connecting, connect } = useConnect(reloadMedia);
+  const { connecting, connect, addFolder } = useConnect(reloadMedia);
 
   const finish = () => {
     onboardedSetting.set(true);
@@ -47,7 +60,7 @@ export function Setup() {
     return () => sub.remove();
   }, [step]);
 
-  const folders = media?.folders.filter((f) => f.installed) ?? [];
+  const folders = media?.folders.filter((f) => f.installed || f.connected) ?? [];
   const anyFolder = folders.some((f) => f.connected);
 
   const page = () => {
@@ -55,20 +68,10 @@ export function Setup() {
       case 0:
         return (
           <>
-            <Text variant="hero">See messages after they are deleted</Text>
-            <Text color="textMuted">When a message or voice note arrives, Notivault keeps its own copy on this phone. If the sender deletes it, you still have yours.</Text>
-            <View style={{ alignSelf: 'flex-start', backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: radius.lg, padding: spacing.md, gap: 4 }}>
-              <Text variant="caption" color="textFaint">
-                In the chat
-              </Text>
-              <Text color="textMuted">🚫 This message was deleted</Text>
-            </View>
-            <View style={{ alignSelf: 'flex-start', backgroundColor: colors.accentSoft, borderColor: colors.accent, borderWidth: 1, borderRadius: radius.lg, padding: spacing.md, gap: 4 }}>
-              <Text variant="caption" color="accent">
-                In Notivault
-              </Text>
-              <Text>I got the job! Don’t tell anyone yet 🤫</Text>
-            </View>
+            <Text variant="hero">Read it, even after it is gone</Text>
+            <Text color="textMuted">Notivault keeps what your notifications say, from any app you choose: chats, email, work, bank. Deleted by the sender or swiped away by mistake, you can still read it.</Text>
+            <Example where="In a chat · deleted by the sender" text="I got the job! Don’t tell anyone yet 🤫" />
+            <Example where="Email · swiped away by mistake" text="Your interview is on Monday at 10 AM, room 3." />
             {updating ? (
               <Card style={{ gap: spacing.sm }}>
                 <Text variant="heading">New in this version</Text>
@@ -81,8 +84,16 @@ export function Setup() {
       case 1:
         return (
           <>
+            <Text variant="hero">Choose your apps</Text>
+            <Text color="textMuted">Save every app, or only the ones that matter to you. You can change this at any time in Settings.</Text>
+            <AppPicker />
+          </>
+        );
+      case 2:
+        return (
+          <>
             <Text variant="hero">Save messages</Text>
-            <Text color="textMuted">Notivault reads the notifications on your phone and saves the text. This is the one permission it cannot work without. Nothing is sent anywhere.</Text>
+            <Text color="textMuted">Notivault reads the notifications of the apps you chose and saves the text. This is the one permission it cannot work without. Nothing is sent anywhere.</Text>
             {setup.listener ? (
               <Done text="Messages are being saved" />
             ) : (
@@ -94,27 +105,6 @@ export function Setup() {
                   <Button label="Open App info" variant="secondary" onPress={() => Listener.openAppInfo()} />
                 </Card>
               </>
-            )}
-          </>
-        );
-      case 2:
-        return (
-          <>
-            <Text variant="hero">Save voice notes and photos</Text>
-            <Text color="textMuted">A notification only says “Voice message”. The sound itself is a file in WhatsApp’s media folder, so Notivault needs to read that one folder. It cannot see anything else on your phone, and never changes WhatsApp’s files.</Text>
-            {media && folders.length === 0 ? <Text>WhatsApp is not on this phone. You can do this later in Settings.</Text> : null}
-            {folders.map((f) =>
-              f.connected ? (
-                <Done key={f.package} text={`${f.label} is connected`} />
-              ) : (
-                <Card key={f.package} style={{ gap: spacing.sm }}>
-                  <Text variant="bodyStrong">{f.label}</Text>
-                  <Text>1. Tap the button below. Android opens the right folder.</Text>
-                  <Text>2. Tap “Use this folder” at the bottom.</Text>
-                  <Text>3. Tap “Allow”.</Text>
-                  <Button label={`Connect ${f.label}`} loading={connecting} onPress={() => void connect(f.package)} />
-                </Card>
-              ),
             )}
           </>
         );
@@ -130,6 +120,28 @@ export function Setup() {
             )}
           </>
         );
+      case 4:
+        return (
+          <>
+            <Text variant="hero">Voice notes and photos</Text>
+            <Text color="textMuted">A notification only says “Voice message”. The sound itself is a file in the chat app’s folder. If you allow that one folder, Notivault keeps a copy of every new file in it. It can see nothing else on your phone.</Text>
+            {media && folders.length === 0 ? <Text>You can skip this. If an app of yours saves its files in a folder you can see, add that folder here.</Text> : null}
+            {folders.map((f) =>
+              f.connected ? (
+                <Done key={f.package} text={`${f.label} is connected`} />
+              ) : (
+                <Card key={f.package} style={{ gap: spacing.sm }}>
+                  <Text variant="bodyStrong">{f.label}</Text>
+                  <Text>1. Tap the button below. Android opens the right folder.</Text>
+                  <Text>2. Tap “Use this folder” at the bottom.</Text>
+                  <Text>3. Tap “Allow”.</Text>
+                  <Button label={`Connect ${f.label}`} loading={connecting} onPress={() => void connect(f.package)} />
+                </Card>
+              ),
+            )}
+            <Button label="Add a folder from another app" variant="ghost" loading={connecting} onPress={() => void addFolder()} />
+          </>
+        );
       default:
         return (
           <>
@@ -141,7 +153,7 @@ export function Setup() {
     }
   };
 
-  const allowed = step === 0 || step === 4 || (step === 1 && setup.listener) || (step === 2 && (anyFolder || (media !== null && folders.length === 0))) || (step === 3 && setup.notifications);
+  const allowed = step === 0 || step === STEPS - 1 || step === 1 || (step === 2 && setup.listener) || (step === 3 && setup.notifications) || (step === 4 && (anyFolder || (media !== null && folders.length === 0)));
   return (
     <Screen
       key={step}

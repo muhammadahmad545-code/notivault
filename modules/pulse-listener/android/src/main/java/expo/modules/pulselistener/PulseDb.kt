@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 /** Local store for captured notifications and saved media, with a full-text index over app, title and text. */
-class PulseDb private constructor(context: Context) : SQLiteOpenHelper(context, "pulse.db", null, 3) {
+class PulseDb private constructor(context: Context) : SQLiteOpenHelper(context, "pulse.db", null, 4) {
 
   override fun onConfigure(db: SQLiteDatabase) {
     db.enableWriteAheadLogging()
@@ -39,7 +39,18 @@ class PulseDb private constructor(context: Context) : SQLiteOpenHelper(context, 
     createFts(db)
     db.execSQL("ALTER TABLE notifications ADD COLUMN starred INTEGER NOT NULL DEFAULT 0")
     addMessages(db)
+    addHints(db)
   }
+
+  /** Version 4: hint = 1 for an alert with nothing to read ("sent you a Snap"), which is listed apart. */
+  private fun addHints(db: SQLiteDatabase) {
+    db.execSQL("ALTER TABLE notifications ADD COLUMN hint INTEGER NOT NULL DEFAULT 0")
+    db.execSQL("CREATE INDEX idx_hint ON notifications (hint, posted_at DESC)")
+  }
+
+  /** For rows saved before hints were told apart. msg_at is set only for messages of a chat. */
+  private fun isHint(pkg: String, title: String, text: String, sender: String?, inChat: Boolean, code: String?): Boolean = code == null &&
+    (if (inChat) Worth.ofMessage(pkg, if (sender != null) text.removePrefix("$sender: ") else text) else Worth.of(title, text)) != Worth.READ
 
   /**
    * Version 3: chats, deleted and edited messages, and saved media.
@@ -107,6 +118,15 @@ class PulseDb private constructor(context: Context) : SQLiteOpenHelper(context, 
       }
       titles.forEach { db.execSQL("UPDATE notifications SET chat = ? WHERE category = 'msg' AND title = ?", arrayOf<Any>(Matching.conversationName(it), it)) }
     }
+    if (oldVersion < 4) {
+      addHints(db)
+      val hints = db.rawQuery("SELECT id, package, title, text, sender, msg_at, code FROM notifications WHERE length(text) < 400", null).use { c ->
+        generateSequence { if (c.moveToNext()) c else null }.mapNotNull {
+          if (isHint(c.getString(1), c.getString(2), c.getString(3), c.getString(4), !c.isNull(5), c.getString(6))) c.getLong(0) else null
+        }.toList()
+      }
+      hints.forEach { db.execSQL("UPDATE notifications SET hint = 1 WHERE id = ?", arrayOf<Any>(it)) }
+    }
   }
 
   data class Entry(
@@ -124,7 +144,8 @@ class PulseDb private constructor(context: Context) : SQLiteOpenHelper(context, 
     val sender: String? = null,
     val messageAt: Long = 0,
     val mediaKind: String? = null,
-    val mediaSeconds: Int? = null
+    val mediaSeconds: Int? = null,
+    val hint: Boolean = false
   )
 
   /**
@@ -153,6 +174,7 @@ class PulseDb private constructor(context: Context) : SQLiteOpenHelper(context, 
       if (entry.messageAt > 0) put("msg_at", entry.messageAt)
       put("media_kind", entry.mediaKind)
       put("media_seconds", entry.mediaSeconds)
+      put("hint", if (entry.hint) 1 else 0)
     }
     return db.insert("notifications", null, values)
   }
@@ -324,6 +346,7 @@ class PulseDb private constructor(context: Context) : SQLiteOpenHelper(context, 
           o.optStringOrNull("gone")?.takeIf { it == "deleted" || it == "edited" }?.let { put("gone", it); put("gone_at", o.optLong("goneAt", postedAt)) }
           put("media_kind", o.optStringOrNull("mediaKind"))
           if (o.has("mediaSeconds")) put("media_seconds", o.optInt("mediaSeconds"))
+          put("hint", if (isHint(pkg, title, text, o.optStringOrNull("sender"), o.optLong("messageAt", 0L) > 0, o.optStringOrNull("code"))) 1 else 0)
         }
         if (db.insert("notifications", null, values) >= 0) added++ else skipped++
       }
@@ -360,7 +383,8 @@ class PulseDb private constructor(context: Context) : SQLiteOpenHelper(context, 
         "gone" to c.getString(17),
         "goneAt" to if (c.isNull(18)) null else c.getLong(18).toDouble(),
         "mediaKind" to c.getString(19),
-        "media" to if (c.isNull(20)) null else mediaMap(c, 20)
+        "media" to if (c.isNull(20)) null else mediaMap(c, 20),
+        "hint" to (c.getInt(33) == 1)
       ))
     }
     out
@@ -385,7 +409,7 @@ class PulseDb private constructor(context: Context) : SQLiteOpenHelper(context, 
   )
 
   private val columns = "n.id, n.nkey, n.package, n.app, n.title, n.text, n.category, n.posted_at, n.removed_at, n.removed_by, n.state, n.rule_name, n.code, n.starred, " +
-    "(SELECT COUNT(*) FROM notifications v WHERE v.nkey = n.nkey), n.chat, n.sender, n.gone, n.gone_at, n.media_kind, $mediaColumns"
+    "(SELECT COUNT(*) FROM notifications v WHERE v.nkey = n.nkey), n.chat, n.sender, n.gone, n.gone_at, n.media_kind, $mediaColumns, n.hint"
 
   /** Every notification with the file saved for it, if there is one. */
   private val source = "notifications n LEFT JOIN media m ON m.id = (SELECT x.id FROM media x WHERE x.notification_id = n.id AND x.path IS NOT NULL ORDER BY x.preview LIMIT 1)"
@@ -410,6 +434,8 @@ class PulseDb private constructor(context: Context) : SQLiteOpenHelper(context, 
     }
     if (!pkg.isNullOrEmpty()) { where.add("n.package = ?"); args.add(pkg) }
     if (!chat.isNullOrEmpty()) { where.add("n.chat = ?"); args.add(chat) }
+    // Alerts with nothing to read have their own list. A search, a chat or a filter still finds them.
+    if (fts == null && chat.isNullOrEmpty() && state.isNullOrEmpty()) where.add("n.hint = 0")
     when (state) {
       "starred" -> where.add("n.starred = 1")
       "muted" -> where.add("n.state != 'shown'")
@@ -440,7 +466,7 @@ class PulseDb private constructor(context: Context) : SQLiteOpenHelper(context, 
     rows(readableDatabase.rawQuery("SELECT $columns FROM $source WHERE n.id = ?", arrayOf(id.toString()))).firstOrNull()
 
   fun apps(): List<Map<String, Any?>> = readableDatabase.rawQuery(
-    "SELECT package, app, COUNT(*), MAX(posted_at) FROM notifications GROUP BY package ORDER BY COUNT(*) DESC", null
+    "SELECT package, app, COUNT(*), MAX(posted_at) FROM notifications WHERE hint = 0 GROUP BY package ORDER BY COUNT(*) DESC", null
   ).use { c ->
     val out = mutableListOf<Map<String, Any?>>()
     while (c.moveToNext()) out.add(mapOf("package" to c.getString(0), "app" to c.getString(1), "count" to c.getInt(2), "lastAt" to c.getLong(3).toDouble()))
@@ -451,7 +477,7 @@ class PulseDb private constructor(context: Context) : SQLiteOpenHelper(context, 
   fun chats(): List<Map<String, Any?>> = readableDatabase.rawQuery(
     // SQLite fills the plain columns from the row that has the MAX.
     "SELECT package, app, chat, text, gone, media_kind, MAX(posted_at), COUNT(*), SUM(CASE WHEN gone = 'deleted' THEN 1 ELSE 0 END) " +
-      "FROM notifications WHERE chat IS NOT NULL GROUP BY package, chat ORDER BY 7 DESC LIMIT 500", null
+      "FROM notifications WHERE chat IS NOT NULL AND hint = 0 GROUP BY package, chat ORDER BY 7 DESC LIMIT 500", null
   ).use { c ->
     val out = mutableListOf<Map<String, Any?>>()
     while (c.moveToNext()) out.add(mapOf(
@@ -459,6 +485,24 @@ class PulseDb private constructor(context: Context) : SQLiteOpenHelper(context, 
       "mediaKind" to c.getString(5), "lastAt" to c.getLong(6).toDouble(), "count" to c.getInt(7), "deleted" to c.getInt(8)
     ))
     out
+  }
+
+  /** Alerts with nothing to read, the same ones counted together, newest first. */
+  fun hints(): List<Map<String, Any?>> = readableDatabase.rawQuery(
+    "SELECT MAX(id), package, app, title, text, COUNT(*), (SELECT MAX(posted_at) FROM notifications x WHERE x.hint = 1 AND x.package = n.package AND x.title = n.title AND x.text = n.text) AS last " +
+      "FROM notifications n WHERE hint = 1 GROUP BY package, title, text ORDER BY last DESC LIMIT 200", null
+  ).use { c ->
+    val out = mutableListOf<Map<String, Any?>>()
+    while (c.moveToNext()) out.add(mapOf(
+      "id" to c.getLong(0).toDouble(), "package" to c.getString(1), "app" to c.getString(2), "title" to c.getString(3), "text" to c.getString(4),
+      "count" to c.getInt(5), "lastAt" to c.getLong(6).toDouble()
+    ))
+    out
+  }
+
+  @Synchronized
+  fun deleteHints(olderThan: Long) {
+    writableDatabase.delete("notifications", "hint = 1 AND starred = 0 AND posted_at < ?", arrayOf(olderThan.toString()))
   }
 
   fun chatIds(pkg: String, chat: String): List<Long> = ids("SELECT id FROM notifications WHERE package = ? AND chat = ?", arrayOf(pkg, chat))

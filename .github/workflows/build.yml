@@ -135,6 +135,8 @@ jobs:
         include:
           - { part: everyday, script: scripts/e2e.sh, api: 34 }
           - { part: messages, script: scripts/e2e-messages.sh, api: 34 }
+          # Newer Android is stricter about one app opening another.
+          - { part: any-app, script: scripts/e2e-apps.sh, api: 36 }
           # The folder screen is Android's own, so check it on a newer version too.
           - { part: messages-new-android, script: scripts/e2e-messages.sh, api: 36 }
     steps:

@@ -22,7 +22,7 @@ const FILTERS: { value: SavedKind; label: string }[] = [
   { value: 'document', label: 'Documents' },
 ];
 
-/** Voice notes, photos, videos and documents copied from WhatsApp. */
+/** Voice notes, photos, videos and documents copied from the folders the user connected. */
 export default function Files() {
   const { colors, spacing } = useTheme();
   const router = useRouter();
@@ -71,7 +71,7 @@ export default function Files() {
         contentContainerStyle={{ paddingHorizontal: spacing.lg, gap: spacing.md, paddingBottom: insets.bottom + TAB_BAR_SPACE + spacing.xl }}
         ListHeaderComponent={
           <View style={{ paddingTop: insets.top + spacing.lg, gap: spacing.lg }}>
-            <Hero title="Files" subtitle="Copies of what WhatsApp downloads, kept on this phone." />
+            <Hero title="Files" subtitle="Copies of new files from the folders you connected." />
             <SetupCard />
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.sm }}>
               {FILTERS.map((f) => (
@@ -108,7 +108,7 @@ export default function Files() {
                 <IconButton icon={Trash2} label="Delete" tone="danger" onPress={() => remove(m)} />
               </View>
               <SavedFile media={m} title={who ?? KIND_LABEL[m.kind]} />
-              {m.gone === 'deleted' ? <Badge label="Deleted by sender" tone="danger" /> : m.goneAt ? <Badge label="No longer in WhatsApp" tone={m.goneBy === 'removed' ? 'danger' : 'muted'} /> : null}
+              {m.gone === 'deleted' ? <Badge label="Deleted by sender" tone="danger" /> : m.goneAt ? <Badge label="No longer in its folder" tone={m.goneBy === 'removed' ? 'danger' : 'muted'} /> : null}
             </Card>
           );
         }}
@@ -118,7 +118,7 @@ export default function Files() {
           items === null ? (
             <ActivityIndicator color={colors.accent} />
           ) : (
-            <EmptyState icon={FolderHeart} title="Nothing here yet" message="Once WhatsApp’s folder is connected, every new file WhatsApp downloads is copied here within seconds. Older files are not." />
+            <EmptyState icon={FolderHeart} title="Nothing here yet" message="Connect an app’s folder in Settings, and every new file in it is copied here within seconds. Older files are not." />
           )
         }
       />

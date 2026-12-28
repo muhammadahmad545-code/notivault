@@ -19,11 +19,11 @@ import java.io.File
 import java.io.InputStream
 
 /**
- * Keeps copies of the voice notes, photos, videos and documents a chat app saves on the phone, so they
+ * Keeps copies of the voice notes, photos, videos and documents an app saves on the phone, so they
  * are still here after the sender deletes them.
  *
- * The user picks WhatsApp's media folder once in Android's own folder screen; nothing else on the phone
- * can be read. Android's file provider reports changes in a folder while a listing of it is held open,
+ * The user picks each folder (WhatsApp's media folder, or any other app's) once in Android's own folder
+ * screen; nothing else on the phone can be read. Android's file provider reports changes in a folder while a listing of it is held open,
  * so new files are copied within about a second. All work runs on one background thread.
  */
 class MediaVault private constructor(private val context: Context) {
@@ -32,8 +32,11 @@ class MediaVault private constructor(private val context: Context) {
   private val db get() = PulseDb.get(context)
   private val dir get() = File(context.filesDir, "media").apply { mkdirs() }
 
-  /** A folder the user connected. `root` is the document id of WhatsApp's Media folder inside `tree`. */
-  data class Source(val tree: Uri, val root: String, val pkg: String, val since: Long)
+  /**
+   * A folder the user connected. `root` is the document id of WhatsApp's Media folder inside `tree`.
+   * `label` is set for any other app's folder: there every file counts, and its type says what it is.
+   */
+  data class Source(val tree: Uri, val root: String, val pkg: String, val since: Long, val label: String? = null)
 
   /** One open folder. `kind` is null for the Media folder itself, which only holds other folders. */
   private inner class Watch(val source: Source, val docId: String, val kind: String?) {
@@ -64,12 +67,12 @@ class MediaVault private constructor(private val context: Context) {
     val array = try { JSONArray(Pulse.prefs(context).getString("mediaFolders", "[]")) } catch (e: Exception) { return emptyList() }
     val allowed = context.contentResolver.persistedUriPermissions.filter { it.isReadPermission }.map { it.uri.toString() }.toSet()
     return (0 until array.length()).mapNotNull { array.optJSONObject(it) }.filter { it.optString("tree") in allowed }
-      .map { Source(Uri.parse(it.optString("tree")), it.optString("root"), it.optString("package"), it.optLong("since")) }
+      .map { Source(Uri.parse(it.optString("tree")), it.optString("root"), it.optString("package"), it.optLong("since"), it.optString("label").ifEmpty { null }) }
   }
 
   private fun saveSources(list: List<Source>) {
     val array = JSONArray()
-    list.forEach { array.put(JSONObject().put("tree", it.tree.toString()).put("root", it.root).put("package", it.pkg).put("since", it.since)) }
+    list.forEach { array.put(JSONObject().put("tree", it.tree.toString()).put("root", it.root).put("package", it.pkg).put("since", it.since).put("label", it.label ?: "")) }
     Pulse.prefs(context).edit().putString("mediaFolders", array.toString()).apply()
   }
 
@@ -87,6 +90,19 @@ class MediaVault private constructor(private val context: Context) {
     return pkg
   }
 
+  /** Keeps access to a folder of any app. Its name says which app it belongs to, when there is one by that name. */
+  fun connectAny(tree: Uri): String {
+    val root = DocumentsContract.getTreeDocumentId(tree)
+    // WhatsApp's own folder is understood better the other way.
+    connect(tree)?.let { return if (it == BUSINESS) "WhatsApp Business" else "WhatsApp" }
+    val label = root.trimEnd('/').substringAfterLast('/').substringAfterLast(':').ifEmpty { "Folder" }
+    val pkg = Apps.named(context, label) ?: "folder:$root"
+    context.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    saveSources(sources().filter { it.pkg != pkg } + Source(tree, root, pkg, System.currentTimeMillis(), label))
+    restart()
+    return label
+  }
+
   fun disconnect(pkg: String) {
     val (gone, rest) = sources().partition { it.pkg == pkg }
     saveSources(rest)
@@ -102,7 +118,7 @@ class MediaVault private constructor(private val context: Context) {
   fun start() {
     handler.post {
       guarded {
-        sources().forEach { s -> if (watches.values.none { it.source == s && it.kind == null }) watch(s, s.root, null) else watches.values.filter { it.source == s }.toList().forEach { scan(it) } }
+        sources().forEach { s -> if (watches.values.none { it.source == s && it.docId == s.root }) watch(s, s.root, if (s.label != null) ANY else null) else watches.values.filter { it.source == s }.toList().forEach { scan(it) } }
         prune()
       }
     }
@@ -113,7 +129,7 @@ class MediaVault private constructor(private val context: Context) {
       guarded {
         watches.values.forEach { it.close() }
         watches.clear()
-        sources().forEach { watch(it, it.root, null) }
+        sources().forEach { watch(it, it.root, if (it.label != null) ANY else null) }
       }
     }
   }
@@ -121,7 +137,7 @@ class MediaVault private constructor(private val context: Context) {
   /** A message that carries a file just arrived: match it, and look for the file even if no change was reported. */
   fun expect(pkg: String, kinds: Set<String>) {
     handler.post { guarded { relink() } }
-    handler.post { watches.values.filter { it.source.pkg == pkg && it.kind in kinds }.forEach { schedule(it, true) } }
+    handler.post { watches.values.filter { it.source.pkg == pkg && (it.kind in kinds || it.kind == ANY) }.forEach { schedule(it, true) } }
   }
 
   private inline fun guarded(work: () -> Unit) {
@@ -135,7 +151,7 @@ class MediaVault private constructor(private val context: Context) {
 
   private fun watch(source: Source, docId: String, kind: String?) {
     val key = "${source.tree}|$docId"
-    if (watches.containsKey(key)) return
+    if (watches.containsKey(key) || kind == ANY && watches.size >= MAX_FOLDERS) return
     val w = Watch(source, docId, kind)
     watches[key] = w
     scan(w)
@@ -192,7 +208,7 @@ class MediaVault private constructor(private val context: Context) {
     val weeks = folders.filter { f -> f.name.isNotEmpty() && f.name.all { it.isDigit() } }.sortedByDescending { it.name }.take(2)
     // "Sent" holds the user's own files.
     val others = folders.filter { f -> f.name.isNotEmpty() && !f.name.all { it.isDigit() } && !f.name.equals("Sent", true) && !f.name.startsWith(".") }
-    (weeks + others).forEach { watch(w.source, it.id, w.kind) }
+    (if (w.kind == ANY) folders.filter { !it.name.startsWith(".") } else weeks + others).forEach { watch(w.source, it.id, w.kind) }
 
     val known = db.knownIn(w.docId)
     val files = docs.filter { !it.isFolder && !it.name.startsWith(".") }
@@ -231,6 +247,9 @@ class MediaVault private constructor(private val context: Context) {
   /** Copies one file. False when WhatsApp was still writing it (or it vanished): the next look decides. */
   private fun save(w: Watch, f: Doc): Boolean {
     if (!hasRoom(f.size)) return true
+    val mime = f.mime?.takeIf { it != "application/octet-stream" } ?: mimeOf(f.name)
+    val kind = if (w.kind == ANY) Messages.fileKind(f.name, mime) else w.kind!!
+    if (w.kind == ANY && kind !in kinds()) return true
     val uri = DocumentsContract.buildDocumentUriUsingTree(w.source.tree, f.id)
     val temp = tempFile()
     try {
@@ -238,8 +257,7 @@ class MediaVault private constructor(private val context: Context) {
       val now = runCatching { context.contentResolver.query(uri, COLUMNS, null, null, null)?.use { read(it).firstOrNull() } }.getOrNull()
       // Gone already? Then this copy is all there is: keep it if it is whole.
       if (copied != (now?.size ?: f.size) || copied == 0L) return false
-      val mime = f.mime?.takeIf { it != "application/octet-stream" } ?: mimeOf(f.name)
-      store(temp, PulseDb.NewMedia(f.id, w.docId, w.source.pkg, w.kind!!, f.name, mime, copied, duration(temp, w.kind), f.modified))
+      store(temp, PulseDb.NewMedia(f.id, w.docId, w.source.pkg, kind, f.name, mime, copied, duration(temp, kind), f.modified))
       return true
     } catch (e: Exception) {
       return false
@@ -359,12 +377,17 @@ class MediaVault private constructor(private val context: Context) {
     const val WHATSAPP = "com.whatsapp"
     const val BUSINESS = "com.whatsapp.w4b"
     const val DEFAULT_LIMIT_MB = 1024
+    /** The kind of a watched folder that holds files of every kind. */
+    private const val ANY = "any"
+    private const val MAX_FOLDERS = 60
     private const val MAX_FILE = 100L * 1024 * 1024
     private const val MAX_TRIES = 20
     private const val MAX_PREVIEW = 20L * 1024 * 1024
     private const val KEEP_FREE = 300L * 1024 * 1024
     private val ALL_KINDS = setOf(Messages.VOICE, Messages.AUDIO, Messages.PHOTO, Messages.VIDEO, Messages.DOCUMENT)
     private val COLUMNS = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED)
+
+    val PICTURES: Uri = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Pictures")
 
     /** Where Android's folder screen should open. */
     fun folderHint(pkg: String): Uri = DocumentsContract.buildDocumentUri(

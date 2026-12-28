@@ -4,7 +4,7 @@ import { useCallback, useState } from 'react';
 import { Listener } from './settings';
 
 /** Asks for one WhatsApp media folder in Android's folder screen. Resolves to true once it is connected. */
-export function useConnect(onDone: () => void): { connecting: boolean; connect: (pkg: string) => Promise<boolean> } {
+export function useConnect(onDone: () => void): { connecting: boolean; connect: (pkg: string) => Promise<boolean>; addFolder: () => Promise<void> } {
   const toast = useToast();
   const lock = useLock();
   const [connecting, setConnecting] = useState(false);
@@ -25,5 +25,18 @@ export function useConnect(onDone: () => void): { connecting: boolean; connect: 
     },
     [lock, toast, onDone],
   );
-  return { connecting, connect };
+  /** Any other app's folder, picked by the user. */
+  const addFolder = useCallback(async () => {
+    setConnecting(true);
+    try {
+      const name = await lock.runExternal(() => Listener.addFolder());
+      if (name) toast(`“${name}” is connected. New files in it are saved from now on.`, 'success');
+    } catch (error) {
+      toast(toMessage(error, 'Could not connect that folder.'), 'danger');
+    } finally {
+      setConnecting(false);
+      onDone();
+    }
+  }, [lock, toast, onDone]);
+  return { connecting, connect, addFolder };
 }

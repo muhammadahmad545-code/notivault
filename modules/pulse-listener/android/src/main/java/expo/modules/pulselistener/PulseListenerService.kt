@@ -65,11 +65,8 @@ class PulseListenerService : NotificationListenerService() {
     val lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
     val big = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
     val plain = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
-    val text = when {
-      big != null -> big
-      lines != null && lines.isNotEmpty() -> lines.joinToString("\n")
-      else -> plain ?: ""
-    }.trim()
+    val long = big ?: lines?.takeIf { it.isNotEmpty() }?.joinToString("\n") ?: ""
+    val text = Worth.fullText(plain ?: "", long, n.tickerText?.toString() ?: "")
     // Rules match only the newest line, so one "urgent" in an inbox-style thread does not match every update.
     val latest = (lines?.lastOrNull()?.toString() ?: plain ?: text).trim()
     return Content(title, text, latest)
@@ -89,10 +86,22 @@ class PulseListenerService : NotificationListenerService() {
     if (sbn.packageName == packageName) return
     val n = sbn.notification ?: return
     val prefs = Pulse.prefs(this)
+    if (!Pulse.savesApp(this, sbn.packageName)) return
     if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
     if (!prefs.getBoolean("includeOngoing", false) && (sbn.isOngoing || n.flags and Notification.FLAG_FOREGROUND_SERVICE != 0)) return
-    val content = contentOf(n)
-    if (content.title.isEmpty() && content.text.isEmpty()) return
+    val whole = contentOf(n)
+    if (whole.title.isEmpty() && whole.text.isEmpty()) return
+    // "Ali is typing" is over a moment later: leave it out, but keep the real messages around it.
+    val said = whole.messages.filter { it.image != null || Worth.ofMessage(sbn.packageName, it.body) != Worth.NOISE }
+    if (if (whole.messages.isEmpty()) Worth.of(whole.title, whole.text) == Worth.NOISE else said.isEmpty()) {
+      if (quiets(Pulse.match(Pulse.rules(this), sbn.packageName, whole.title, whole.latest, sbn.postTime))) {
+        cancelNotification(sbn.key)
+        cancelOrphanSummary(sbn)
+      }
+      return
+    }
+    val content = if (said.size == whole.messages.size) whole else Content(whole.title, said.last().text, said.last().text, said)
+    Pulse.rememberIntent(sbn.key, n.contentIntent)
 
     val app = appLabel(sbn.packageName)
     val db = PulseDb.get(this)
@@ -128,8 +137,7 @@ class PulseListenerService : NotificationListenerService() {
     val findCodes = prefs.getBoolean("codes", true)
     fun codeIn(text: String) = if (findCodes) Pulse.extractCode(content.title, text) else null
     val newestCode = codeIn(content.latest)
-    // "digest" is what rules made before 2.0 may still say.
-    val state = if (rule?.action == "mute" || rule?.action == "digest") "muted" else "shown"
+    val state = if (quiets(rule)) "muted" else "shown"
     val ruleName = rule?.name
     val chatName = if (chat.isNotEmpty() || n.category == Notification.CATEGORY_MESSAGE) Matching.conversationName(content.title).ifEmpty { null } else null
 
@@ -137,9 +145,11 @@ class PulseListenerService : NotificationListenerService() {
     val stored = fresh.mapNotNull { message ->
       val code = if (chat.isEmpty()) newestCode else codeIn(message.text)
       val kind = if (chatName != null) Messages.mediaKind(message.body) else null
+      val worth = if (chat.isEmpty()) Worth.of(content.title, message.text) else Worth.ofMessage(sbn.packageName, message.body)
+      val hint = worth != Worth.READ && message.image == null && code == null
       val entry = PulseDb.Entry(
         sbn.key, sbn.packageName, app, content.title, message.text, n.category, message.at, state, ruleName, code,
-        chatName, message.sender, message.sent, kind, if (kind != null) Messages.mediaSeconds(message.body) else null
+        chatName, message.sender, message.sent, kind, if (kind != null) Messages.mediaSeconds(message.body) else null, hint
       )
       val id = db.insert(entry, checkRepost = chat.isEmpty())
       if (id < 0) return@mapNotNull null
@@ -171,6 +181,9 @@ class PulseListenerService : NotificationListenerService() {
     stored.forEach { Pulse.emit(db.byId(it.first)) }
   }
 
+  /** "digest" is what rules made before 2.0 may still say. */
+  private fun quiets(rule: Pulse.Rule?): Boolean = rule?.action == "mute" || rule?.action == "digest"
+
   /** Some apps take a deleted message out of the notification without a word. */
   private fun noticeDropped(db: PulseDb, key: String, chat: List<Message>, changes: List<Messages.Change>) {
     val rows = db.recent(key).messages
@@ -196,6 +209,7 @@ class PulseListenerService : NotificationListenerService() {
   private fun prune() {
     val days = Pulse.prefs(this).getInt("retentionDays", 30)
     if (days > 0) PulseDb.get(this).prune(System.currentTimeMillis() - days * 24L * 60 * 60 * 1000)
+    PulseDb.get(this).deleteHints(System.currentTimeMillis() - HINT_DAYS * 24L * 60 * 60 * 1000)
     MediaVault.get(this).pruneSoon()
   }
 
@@ -255,6 +269,8 @@ class PulseListenerService : NotificationListenerService() {
   }
 
   private companion object {
+    /** Alerts with nothing to read lose their use quickly. */
+    const val HINT_DAYS = 7
     const val CODE_FRESH_MS = 10 * 60 * 1000L
   }
 }

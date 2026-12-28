@@ -125,6 +125,15 @@ object Messages {
     else -> null
   }
 
+  /** What a file from any other app's folder is, by its type. */
+  fun fileKind(name: String, mime: String?): String = when {
+    mime == "audio/ogg" || name.endsWith(".opus", true) || name.endsWith(".oga", true) -> VOICE
+    mime?.startsWith("audio/") == true -> AUDIO
+    mime?.startsWith("image/") == true -> PHOTO
+    mime?.startsWith("video/") == true -> VIDEO
+    else -> DOCUMENT
+  }
+
   /** A chat message still waiting for its file. */
   data class Waiting(val id: Long, val chat: String, val kind: String, val at: Long, val seconds: Int?)
   data class Link(val id: Long, val sure: Boolean)

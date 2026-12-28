@@ -26,7 +26,7 @@ export function useLive(load: () => void): void {
   );
 }
 
-/** Which WhatsApp folders are connected, and how much space the saved files take. */
+/** Which folders are connected, and how much space the saved files take. */
 export function useMediaStatus(): [MediaStatus | null, () => void] {
   const [status, setStatus] = useState<MediaStatus | null>(null);
   const reload = useCallback(() => {

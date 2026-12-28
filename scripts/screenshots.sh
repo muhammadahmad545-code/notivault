@@ -73,8 +73,9 @@ page() { adb shell am start -W -a android.intent.action.VIEW -d "pulse://$1" $PK
 
 open_app
 snap setup
-tap "Next"; tap "Next"; bring "Connect WhatsApp"; connect
-tap "Next"; tap "Next"; tap "Start"
+tap "Next"; sleep 3; snap setup-apps
+tap "Next"; tap "Next"; tap "Next"; bring "Connect WhatsApp"; connect
+tap "Next"; tap "Start"
 # The emulator's own system notifications are not part of the picture.
 tap "Settings"; bring "Delete all history"; tap "Delete all history"; tap "Delete all"; sleep 3
 
@@ -154,6 +155,8 @@ tap "Deleted"; sleep 3; snap deleted
 tap "Files"; sleep 3; snap files
 tap "Photos"; sleep 3; snap photos
 tap "Settings"; sleep 3; snap settings
+tap "Apps to save"; sleep 4; snap apps
+adb shell input keyevent KEYCODE_BACK; sleep 2
 page limits; snap limits
 adb shell cmd uimode night yes; sleep 2
 open_app; snap chats-dark

@@ -64,7 +64,7 @@ export default function Deleted() {
               <Card style={{ gap: spacing.sm }}>
                 <SavedFile media={row.file} title={KIND_LABEL[row.file.kind]} />
                 <Text variant="caption" color="textMuted">
-                  Gone from WhatsApp. Sender not known: no notification matched it. It can also be one you sent or deleted yourself.
+                  No longer in its folder. Sender not known: no notification matched it. It can also be one you sent or deleted yourself.
                 </Text>
               </Card>
             </View>

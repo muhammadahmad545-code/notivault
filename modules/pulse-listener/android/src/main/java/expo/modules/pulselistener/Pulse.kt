@@ -29,6 +29,53 @@ object Pulse {
 
   fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+  /** Android's own notices (USB, charging, screenshots) come from here, not from an app. */
+  private val SYSTEM = setOf("android", "com.android.systemui")
+
+  /** Whether the user wants notifications of this app saved. Same as saves in src/lib/savedApps.ts. */
+  fun savesApp(context: Context, pkg: String): Boolean {
+    if (pkg in SYSTEM) return false
+    val o = try { JSONObject(prefs(context).getString("savedApps", null) ?: return true) } catch (e: Exception) { return true }
+    fun has(list: String) = o.optJSONArray(list)?.let { a -> (0 until a.length()).any { a.optString(it) == pkg } } ?: false
+    return if (o.optString("mode") == "chosen") has("chosen") else !has("off")
+  }
+
+  /** What tapping each notification opens. Android does not let these be stored, so they last until a restart. */
+  private val intents = object : LinkedHashMap<String, PendingIntent>(64, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, PendingIntent>) = size > 400
+  }
+
+  fun rememberIntent(key: String, intent: PendingIntent?) {
+    if (intent != null) synchronized(intents) { intents[key] = intent }
+  }
+
+  /**
+   * Opens what the notification itself would have opened, or else the app it came from. False when the
+   * app is gone or has no screen of its own.
+   */
+  fun openSource(context: Context, key: String, pkg: String): Boolean {
+    val intent = synchronized(intents) { intents[key] }
+    // Something that is not a screen might be stopped from opening one, and nobody would be told.
+    if (intent != null && (Build.VERSION.SDK_INT < 31 || intent.isActivity)) {
+      val options = if (Build.VERSION.SDK_INT >= 34) {
+        android.app.ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle()
+      } else null
+      try {
+        intent.send(context, 0, null, null, null, null, options)
+        return true
+      } catch (e: PendingIntent.CanceledException) {
+        synchronized(intents) { intents.remove(key) }
+      }
+    }
+    val launch = context.packageManager.getLaunchIntentForPackage(pkg) ?: return false
+    return try {
+      context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+      true
+    } catch (e: Exception) {
+      false
+    }
+  }
+
   data class Rule(
     val id: String,
     val name: String,

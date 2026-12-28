@@ -8,24 +8,7 @@ import React from 'react';
 import { View } from 'react-native';
 import type { CapturedNotification } from '../../modules/pulse-listener';
 import { KIND_LABEL } from '../lib/messages';
-
-const HUES = [12, 32, 160, 200, 230, 265, 300, 340];
-
-export function AppAvatar({ name, pkg, size = 40 }: { name: string; pkg: string; size?: number }) {
-  const { scheme } = useTheme();
-  let hash = 0;
-  for (const c of pkg) hash = (hash * 31 + c.charCodeAt(0)) | 0;
-  const hue = HUES[Math.abs(hash) % HUES.length];
-  const bg = scheme === 'dark' ? `hsl(${hue}, 45%, 22%)` : `hsl(${hue}, 70%, 92%)`;
-  const fg = scheme === 'dark' ? `hsl(${hue}, 80%, 75%)` : `hsl(${hue}, 60%, 32%)`;
-  return (
-    <View style={{ width: size, height: size, borderRadius: size / 3, backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}>
-      <Text variant="bodyStrong" style={{ color: fg }}>
-        {(name.trim()[0] ?? '?').toUpperCase()}
-      </Text>
-    </View>
-  );
-}
+import { AppIcon } from './AppIcon';
 
 export function NotificationRow({ item, onPress }: { item: CapturedNotification; onPress: () => void }) {
   const { colors, spacing } = useTheme();
@@ -37,7 +20,7 @@ export function NotificationRow({ item, onPress }: { item: CapturedNotification;
       onPress={onPress}
       style={{ flexDirection: 'row', gap: spacing.md, paddingVertical: spacing.md, paddingHorizontal: spacing.lg, borderBottomWidth: 1, borderBottomColor: colors.border }}
     >
-      <AppAvatar name={item.app} pkg={item.package} />
+      <AppIcon name={item.app} pkg={item.package} />
       <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
           <Text variant="caption" color="textMuted" numberOfLines={1} style={{ flex: 1 }}>

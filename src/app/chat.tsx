@@ -3,6 +3,7 @@ import * as Crypto from 'expo-crypto';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import Bell from 'lucide-react-native/icons/bell';
 import BellOff from 'lucide-react-native/icons/bell-off';
+import ExternalLink from 'lucide-react-native/icons/external-link';
 import MessageCircle from 'lucide-react-native/icons/message-circle';
 import Trash2 from 'lucide-react-native/icons/trash';
 import React, { useCallback, useRef, useState } from 'react';
@@ -14,6 +15,7 @@ import { dayLabel } from '../lib/messages';
 import { chatRule, setChatRule } from '../lib/rules';
 import { Listener, rulesSetting, syncNative } from '../lib/settings';
 import { useLive } from '../lib/useLive';
+import { useOpenSource } from '../lib/useOpenSource';
 
 const PAGE = 60;
 
@@ -23,6 +25,7 @@ export default function Chat() {
   const router = useRouter();
   const toast = useToast();
   const insets = useSafeAreaInsets();
+  const openSource = useOpenSource();
   const { pkg, app, name } = useLocalSearchParams<{ pkg: string; app: string; name: string }>();
   const [items, setItems] = useState<CapturedNotification[] | null>(null);
   const [rules, setRules] = rulesSetting.use();
@@ -66,7 +69,7 @@ export default function Chat() {
   };
 
   const remove = () =>
-    Alert.alert(`Delete the chat with ${name}?`, 'All its messages and files are deleted from Notivault. WhatsApp and other apps are not touched. This cannot be undone.', [
+    Alert.alert(`Delete the chat with ${name}?`, 'All its messages and files are deleted from Notivault. The chat app itself is not touched. This cannot be undone.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
@@ -88,6 +91,7 @@ export default function Chat() {
           onBack={() => router.back()}
           right={
             <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+              {items?.length ? <IconButton icon={ExternalLink} label={`Open in ${app}`} onPress={() => openSource(items[0].id, app)} /> : null}
               <IconButton icon={quiet ? BellOff : Bell} tone={quiet ? 'accent' : 'text'} label={quiet ? 'Stop quieting this chat' : 'Quiet this chat'} onPress={toggleQuiet} />
               <IconButton icon={Trash2} label="Delete chat" tone="danger" onPress={remove} />
             </View>

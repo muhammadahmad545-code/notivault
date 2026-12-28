@@ -78,6 +78,15 @@ class MessagesTest {
     assertNull(Messages.folderKind("WhatsApp Profile Photos"))
   }
 
+  @Test fun filesOfOtherAppsGoByTheirType() {
+    assertEquals("photo", Messages.fileKind("IMG_1.jpg", "image/jpeg"))
+    assertEquals("voice", Messages.fileKind("voice_1.ogg", "audio/ogg"))
+    assertEquals("audio", Messages.fileKind("song.mp3", "audio/mpeg"))
+    assertEquals("video", Messages.fileKind("clip.mp4", "video/mp4"))
+    assertEquals("document", Messages.fileKind("invoice.pdf", "application/pdf"))
+    assertEquals("document", Messages.fileKind("unknown", null))
+  }
+
   @Test fun filesFindTheirMessage() {
     val t = 10_000_000L
     val ali = Waiting(1, "Ali", "voice", t, 12)

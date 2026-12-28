@@ -1,6 +1,6 @@
 {
   "name": "notivault",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "main": "expo-router/entry",
   "dependencies": {
     "@basalt/core": "github:muhammadahmad545-code/basalt-core#v0.7.2",
@@ -49,6 +49,6 @@
     "prebuild": "expo prebuild --platform android --clean"
   },
   "private": true,
-  "description": "Keeps messages, voice notes and photos on your phone, also after they are deleted.",
+  "description": "Keeps what your notifications say, from any app you choose, also after messages are deleted.",
   "license": "MIT"
 }

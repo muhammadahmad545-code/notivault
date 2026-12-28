@@ -62,6 +62,26 @@ export interface CapturedNotification {
   /** What the message said it carries, saved or not. */
   mediaKind: MediaKind | null;
   media: SavedMedia | null;
+  /** Says only that something happened ("sent you a Snap"), so there is nothing to read. */
+  hint: boolean;
+}
+
+/** The same alert with nothing to read, counted. `id` is the newest one. */
+export interface HintSummary {
+  id: number;
+  package: string;
+  app: string;
+  title: string;
+  text: string;
+  count: number;
+  lastAt: number;
+}
+
+export interface InstalledApp {
+  package: string;
+  app: string;
+  /** A chat, mail or social app. */
+  social: boolean;
 }
 
 export interface ChatSummary {
@@ -128,12 +148,23 @@ declare class PulseListenerModule extends NativeModule<Events> {
   setRules(json: string): void;
   setOptions(codes: boolean, includeOngoing: boolean, retentionDays: number): Promise<void>;
   chats(): Promise<ChatSummary[]>;
+  hints(): Promise<HintSummary[]>;
+  clearHints(): Promise<void>;
+  /** Opens the app this came from, at the right place when possible. False when it cannot be opened. */
+  openSource(id: number): Promise<boolean>;
+  /** JSON of SavedApps in src/lib/savedApps.ts. */
+  setSavedApps(json: string): void;
+  installedApps(): Promise<InstalledApp[]>;
+  /** file:// address of the app's icon, or null when it is not installed. */
+  appIcon(pkg: string): Promise<string | null>;
   deleteChat(pkg: string, chat: string): Promise<void>;
   /** filter: a kind, 'gone' (files taken out of the chat app that match no message) or null for all. */
   media(filter: string | null, beforeAt: number | null, beforeId: number | null, limit: number): Promise<MediaItem[]>;
   mediaStatus(): Promise<MediaStatus>;
   /** Android's folder screen. Null when cancelled; rejects with ERR_WRONG_FOLDER for another folder. */
   connectFolder(pkg: string): Promise<true | null>;
+  /** Connects any app's folder. Resolves to its name, or null when cancelled. */
+  addFolder(): Promise<string | null>;
   disconnectFolder(pkg: string): Promise<void>;
   setMediaOptions(kinds: string, limitMb: number): void;
   setDeletedAlerts(on: boolean): void;

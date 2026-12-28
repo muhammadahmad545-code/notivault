@@ -1,4 +1,5 @@
 import type { PulseRule, RuleAction } from './rules';
+import { cleanSavedApps, type SavedApps } from './savedApps';
 
 /**
  * The settings a backup carries. App lock and folder access stay per-phone. Backups from before 2.0 also
@@ -9,6 +10,7 @@ export interface BackupSettings {
   codes: boolean;
   includeOngoing: boolean;
   retentionDays: number;
+  savedApps: SavedApps;
 }
 
 const ACTIONS: RuleAction[] = ['mute', 'alert'];
@@ -48,6 +50,7 @@ export function mergeSettings(current: BackupSettings, raw: unknown): { settings
       codes: typeof b.codes === 'boolean' ? b.codes : current.codes,
       includeOngoing: typeof b.includeOngoing === 'boolean' ? b.includeOngoing : current.includeOngoing,
       retentionDays: typeof b.retentionDays === 'number' && RETENTION.includes(b.retentionDays) ? longerRetention(current.retentionDays, b.retentionDays) : current.retentionDays,
+      savedApps: cleanSavedApps(b.savedApps) ?? current.savedApps,
     },
     rulesAdded: unique.length,
   };

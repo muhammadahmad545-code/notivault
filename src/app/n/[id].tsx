@@ -4,7 +4,10 @@ import * as Crypto from 'expo-crypto';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import BellOff from 'lucide-react-native/icons/bell-off';
 import AlarmClock from 'lucide-react-native/icons/alarm-clock';
+import Ban from 'lucide-react-native/icons/ban';
+import Check from 'lucide-react-native/icons/check';
 import Copy from 'lucide-react-native/icons/copy';
+import ExternalLink from 'lucide-react-native/icons/external-link';
 import KeyRound from 'lucide-react-native/icons/key-round';
 import MessageCircle from 'lucide-react-native/icons/message-circle';
 import Share2 from 'lucide-react-native/icons/share-2';
@@ -15,11 +18,13 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, View } from 'react-native';
 import type { CapturedNotification } from '../../../modules/pulse-listener';
 import { missingFile } from '../../components/Bubble';
-import { AppAvatar } from '../../components/NotificationRow';
+import { AppIcon } from '../../components/AppIcon';
 import { SavedFile, useOpenFile } from '../../components/SavedFile';
 import { chatRule, conversationName, setChatRule } from '../../lib/rules';
-import { Listener, rulesSetting, syncNative } from '../../lib/settings';
+import { saves, setSaved } from '../../lib/savedApps';
+import { Listener, rulesSetting, savedAppsSetting, syncNative } from '../../lib/settings';
 import { defaultReminder } from '../../lib/time';
+import { useOpenSource } from '../../lib/useOpenSource';
 import { requestNotifications } from '../../lib/useSetup';
 
 const REMOVED: Record<string, string> = {
@@ -60,7 +65,9 @@ export default function Detail() {
   const [pickMinute, setPickMinute] = useState(suggested.minute);
   const [reminder, setReminder] = useState<number | null>(null);
   const [rules, setRules] = rulesSetting.use();
+  const [savedApps, setSavedApps] = savedAppsSetting.use();
   const openFile = useOpenFile();
+  const openSource = useOpenSource();
 
   const load = useCallback(() => {
     setReminder(Listener.reminderAt(Number(id)));
@@ -103,6 +110,12 @@ export default function Detail() {
     setRules(setChatRule(rules, Crypto.randomUUID(), item.package, chat, quiet ? null : 'mute'));
     const error = syncNative();
     toast(error ?? (quiet ? `${chat} shows notifications again` : `${chat} is quiet now. It is still saved here.`), error ? 'danger' : 'success');
+  };
+  const appSaved = saves(savedApps, item.package);
+  const toggleApp = () => {
+    setSavedApps(setSaved(savedApps, item.package, !appSaved));
+    const error = syncNative();
+    toast(error ?? (appSaved ? `${item.app} is not saved any more. What is here stays.` : `${item.app} is saved again.`), error ? 'danger' : 'success');
   };
   const missing = missingFile(item);
 
@@ -160,7 +173,7 @@ export default function Detail() {
       />
         <Card variant="raised" style={{ gap: spacing.md }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
-            <AppAvatar name={item.app} pkg={item.package} size={52} />
+            <AppIcon name={item.app} pkg={item.package} size={52} />
             <View style={{ flex: 1, gap: 2 }}>
               <Text variant="heading" selectable>
                 {item.title || item.app}
@@ -174,7 +187,7 @@ export default function Detail() {
           {item.media ? <SavedFile media={item.media} title={chat || item.app} /> : null}
           {item.media && !item.media.sure ? (
             <Text variant="caption" color="textMuted">
-              Probably this file: WhatsApp does not say who sent it, so it was matched by time.
+              Probably this file: it does not say who sent it, so it was matched by time.
             </Text>
           ) : null}
           {missing ? (
@@ -185,18 +198,20 @@ export default function Detail() {
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs }}>
             {item.gone === 'deleted' ? <Badge label={`Deleted by sender · ${formatRelativeTime(item.goneAt ?? item.postedAt)}`} tone="danger" /> : null}
             {item.gone === 'edited' ? <Badge label="This is the message before it was edited" tone="warning" /> : null}
-            {item.gone !== 'deleted' && item.media?.goneBy === 'removed' ? <Badge label="The file is no longer in WhatsApp" tone="danger" /> : null}
+            {item.gone !== 'deleted' && item.media?.goneBy === 'removed' ? <Badge label="The file is no longer in its folder" tone="danger" /> : null}
             {item.state === 'muted' ? <Badge label={`Quieted by “${item.ruleName}”`} tone="muted" /> : null}
             {item.removedAt ? <Badge label={`${REMOVED[item.removedBy ?? 'other']} · ${formatRelativeTime(item.removedAt)}`} tone="muted" /> : null}
           </View>
         </Card>
 
+      {item.hint ? <Text color="textMuted">{item.app} did not put the message itself in this notification, so there is nothing more to save. Open the app to see it.</Text> : null}
+      {item.code ? <Button label={`Copy code ${item.code}`} icon={KeyRound} size="lg" onPress={() => copy(item.code!, 'Code')} /> : null}
+      <Button label={`Open in ${short(item.app)}`} icon={ExternalLink} size="lg" variant={item.code ? 'secondary' : 'primary'} onPress={() => openSource(item.id, item.app)} />
       <View style={{ flexDirection: 'row', gap: spacing.sm }}>
         <Button label="Copy" icon={Copy} variant="secondary" onPress={() => copy(`${item.title}\n${item.text}`.trim(), 'Text')} style={{ flex: 1 }} />
         <Button label="Remind me" icon={AlarmClock} variant="secondary" onPress={() => setShowLater(!showLater)} style={{ flex: 1 }} />
       </View>
       {item.media ? <Button label="Share or save the file" icon={Share2} variant="secondary" onPress={() => openFile(item.media!.id, true)} /> : null}
-      {item.code ? <Button label={`Copy code ${item.code}`} icon={KeyRound} size="lg" onPress={() => copy(item.code!, 'Code')} /> : null}
       {reminder ? (
         <Card style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
           <AlarmClock size={20} color={colors.accent} />
@@ -268,7 +283,7 @@ export default function Detail() {
       ) : null}
 
       <Button label={quiet ? `Stop quieting “${short(chat || item.app)}”` : `Quiet “${short(chat || item.app)}”`} icon={BellOff} variant="ghost" onPress={toggleQuiet} />
-      <Button label={`Quiet all of ${item.app}`} icon={BellOff} variant="ghost" onPress={() => router.push({ pathname: '/rules/[id]', params: { id: 'new', pkg: item.package, app: item.app } })} />
+      <Button label={appSaved ? `Stop saving ${short(item.app)}` : `Save ${short(item.app)} again`} icon={appSaved ? Ban : Check} variant="ghost" onPress={toggleApp} />
     </Screen>
   );
 }

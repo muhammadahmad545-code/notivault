@@ -2,6 +2,18 @@
 
 The main changes in each version of Notivault, newest first. Signed APKs are on the [releases page](https://github.com/muhammadahmad545-code/notivault/releases).
 
+## 2.1
+
+Only what is worth reading, from any app you choose.
+
+- **Choose your apps:** save every app, or only the ones you pick, in the setup or in Settings → Apps to save.
+- **No more empty entries:** "Ali is typing…" is not saved. Alerts such as "sent you a Snap" or "commented on DP-2345" that do not say what was sent are kept apart from real messages, on one line in *All*. They are deleted after 7 days.
+- **More of each notification:** when an app includes the comment or the whole email in the notification, all of it is saved.
+- **Open in the app:** every notification has a button that opens the app it came from, at the right place when Android allows it. Alerts with nothing to read open it with one tap.
+- **Any app's folder:** besides WhatsApp, connect the folder of any app that keeps its files where you can see them, such as Pictures/Telegram.
+- **Real app icons**, and a setup that is no longer about WhatsApp only.
+- Android's own notices (charging, USB, screenshots) are not saved any more.
+
 ## 2.0
 
 Notivault now has one clear job: keep messages, voice notes and photos, also after they are deleted.

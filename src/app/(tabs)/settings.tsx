@@ -7,6 +7,8 @@ import KeyRound from 'lucide-react-native/icons/key-round';
 import Wallet from 'lucide-react-native/icons/wallet';
 import { useRouter } from 'expo-router';
 import Palette from 'lucide-react-native/icons/palette';
+import LayoutGrid from 'lucide-react-native/icons/layout-grid';
+import FolderPlus from 'lucide-react-native/icons/folder-plus';
 import ListFilter from 'lucide-react-native/icons/list-filter';
 import ShieldCheck from 'lucide-react-native/icons/shield-check';
 import Sparkles from 'lucide-react-native/icons/sparkles';
@@ -15,7 +17,8 @@ import React from 'react';
 import { Alert, View } from 'react-native';
 import { PasswordDialog } from '../../components/PasswordDialog';
 import { inspect, restore, saveBackup } from '../../lib/backup';
-import { Listener, UPDATE_SOURCE, codesSetting, deletedAlertsSetting, lockSetting, mediaKindsSetting, mediaLimitSetting, ongoingSetting, retentionSetting, setupSetting, syncNative, type SavedKind } from '../../lib/settings';
+import { Listener, UPDATE_SOURCE, codesSetting, deletedAlertsSetting, lockSetting, mediaKindsSetting, mediaLimitSetting, ongoingSetting, retentionSetting, savedAppsSetting, setupSetting, syncNative, type SavedKind } from '../../lib/settings';
+import { describe } from '../../lib/savedApps';
 import { useConnect } from '../../lib/useConnect';
 import { useMediaStatus } from '../../lib/useLive';
 
@@ -48,7 +51,8 @@ export default function Settings() {
   const [kinds, setKinds] = mediaKindsSetting.use();
   const [limit, setLimit] = mediaLimitSetting.use();
   const [media, reloadMedia] = useMediaStatus();
-  const { connecting, connect } = useConnect(reloadMedia);
+  const { connecting, connect, addFolder } = useConnect(reloadMedia);
+  const [savedApps] = savedAppsSetting.use();
 
   const [busy, setBusy] = React.useState<'save' | 'restore' | null>(null);
   const [dialog, setDialog] = React.useState<null | { mode: 'create' } | { mode: 'unlock'; uri: string; error: string | null }>(null);
@@ -207,6 +211,11 @@ export default function Settings() {
     <Screen bottomSpace={TAB_BAR_SPACE}>
       <Hero overline="Notivault" title="Settings" />
 
+      <SectionTitle title="What is saved" />
+      <Card style={{ paddingVertical: spacing.xs }}>
+        <ListItem title="Apps to save" subtitle={describe(savedApps)} icon={LayoutGrid} chevron onPress={() => router.push('/apps')} />
+      </Card>
+
       <SectionTitle title="Voice notes, photos and files" />
       <Card style={{ gap: spacing.md }}>
         {(media?.folders ?? []).filter((f) => f.installed || f.connected).map((f) => (
@@ -224,7 +233,10 @@ export default function Settings() {
             )}
           </View>
         ))}
-        {media && !media.folders.some((f) => f.installed || f.connected) ? <Text color="textMuted">WhatsApp is not on this phone.</Text> : null}
+        <Button label="Add a folder from another app" icon={FolderPlus} variant="ghost" loading={connecting} onPress={() => void addFolder()} />
+        <Text variant="caption" color="textFaint">
+          For apps that save files where you can see them, such as Pictures/Telegram. Many apps keep their files locked away.
+        </Text>
         <Text variant="label" color="textMuted">
           Save
         </Text>
