@@ -14,7 +14,9 @@
     <package android:name="com.whatsapp.w4b" />
   </queries>
 
-  <application>
+  <!-- Android 14 and later check the memory of a few random app starts (GWP-ASan). That check itself crashed
+       inside the JavaScript engine, which runs on a stack of its own, so it is off. -->
+  <application android:gwpAsanMode="never">
     <service
       android:name="expo.modules.pulselistener.PulseListenerService"
       android:exported="true"

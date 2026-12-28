@@ -80,8 +80,8 @@ expect_not "From an app that was not chosen" 2 "an app that was not chosen is no
 adb shell mkdir -p /sdcard/Pictures/Telegram
 fresh_app
 tap_text "Settings"; sleep 3
-scroll_to "Add a folder from another app" >/dev/null
-tap_text "Add a folder from another app"; sleep 6
+scroll_to "Add another folder" >/dev/null
+tap_text "Add another folder"; sleep 6
 shot apps-folder-screen
 if ! has_text "Telegram"; then tap_text "Show roots"; sleep 2; tap_text "Pictures"; sleep 3; fi
 tap_text "Telegram"; sleep 3

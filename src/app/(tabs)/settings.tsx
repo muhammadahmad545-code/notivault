@@ -233,7 +233,7 @@ export default function Settings() {
             )}
           </View>
         ))}
-        <Button label="Add a folder from another app" icon={FolderPlus} variant="ghost" loading={connecting} onPress={() => void addFolder()} />
+        <Button label="Add another folder" icon={FolderPlus} variant="ghost" loading={connecting} onPress={() => void addFolder()} />
         <Text variant="caption" color="textFaint">
           For apps that save files where you can see them, such as Pictures/Telegram. Many apps keep their files locked away.
         </Text>

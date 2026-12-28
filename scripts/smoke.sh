@@ -75,6 +75,8 @@ PY
 # A crash is a failure, also when the app could be opened again afterwards.
 check_crash() {
   local log; log=$(adb logcat -b crash -d -v time | grep -A25 "FATAL EXCEPTION" | grep -A25 -B1 "$PKG")
+  # A crash in native code looks different.
+  [ -z "$log" ] && log=$(adb logcat -b crash -d -v time | grep -A35 ">>> $PKG <<<")
   [ -z "$log" ] && return 0
   echo "$log" | head -40; fail "the app crashed ($1)"; adb logcat -b crash -c
 }
@@ -131,6 +133,7 @@ adb shell am force-stop "$PKG"; sleep 2
 adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null
 wait_for "$EXPECT" || echo "EXPECTED TEXT NOT FOUND AFTER RELAUNCH: $EXPECT"
 shot 3-relaunch
+check_crash "in the first two starts"
 adb logcat -d -v time > "$OUT/logcat.txt"
 grep -E "ReactNativeJS|AndroidRuntime|FATAL|Error|Exception" "$OUT/logcat.txt" | grep -v "chatty" | tail -200 > "$OUT/errors.txt" || true
 echo "---- texts on screen after intro ----"

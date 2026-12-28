@@ -11,6 +11,7 @@ Only what is worth reading, from any app you choose.
 - **More of each notification:** when an app includes the comment or the whole email in the notification, all of it is saved.
 - **Open in the app:** every notification has a button that opens the app it came from, at the right place when Android allows it. Alerts with nothing to read open it with one tap.
 - **Any app's folder:** besides WhatsApp, connect the folder of any app that keeps its files where you can see them, such as Pictures/Telegram.
+- **Fixed:** on Android 14 and later the app could close right after opening, once in a while.
 - **Real app icons**, and a setup that is no longer about WhatsApp only.
 - Android's own notices (charging, USB, screenshots) are not saved any more.
 

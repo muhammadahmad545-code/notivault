@@ -12,10 +12,10 @@ Notivault keeps what your notifications say, from any app you choose, also after
 </p>
 
 <p align="center">
+<img src="docs/screenshots/apps.png" width="24%" alt="Apps to save: every app, or only the ones you choose">
 <img src="docs/screenshots/chats.png" width="24%" alt="Chats: one line per person, with a count of deleted messages">
 <img src="docs/screenshots/chat.png" width="24%" alt="A chat with a deleted message and a deleted voice note that is playing">
 <img src="docs/screenshots/deleted.png" width="24%" alt="Deleted: every message and file the sender deleted or changed">
-<img src="docs/screenshots/photos.png" width="24%" alt="Files: a saved photo, matched to its probable sender">
 </p>
 <p align="center"><sub>Real screens from an Android emulator. The people and messages are made up, and a small test app plays WhatsApp.</sub></p>
 

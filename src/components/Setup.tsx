@@ -139,7 +139,7 @@ export function Setup() {
                 </Card>
               ),
             )}
-            <Button label="Add a folder from another app" variant="ghost" loading={connecting} onPress={() => void addFolder()} />
+            <Button label="Add another folder" variant="ghost" loading={connecting} onPress={() => void addFolder()} />
           </>
         );
       default:
