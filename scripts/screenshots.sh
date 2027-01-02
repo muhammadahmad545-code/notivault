@@ -160,6 +160,9 @@ adb shell input keyevent KEYCODE_BACK; sleep 2
 page limits; snap limits
 adb shell cmd uimode night yes; sleep 2
 open_app; snap chats-dark
+tap "Bilal"; sleep 3; snap chat-dark
+adb shell input keyevent KEYCODE_BACK; sleep 2
 tap "Deleted"; sleep 3; snap deleted-dark
+tap "Settings"; sleep 3; tap "Apps to save"; sleep 4; snap apps-dark
 adb logcat -d | grep -E "FATAL EXCEPTION|ReactNativeJS.*Error" | head -20 || true
 ls -la "$OUT"
